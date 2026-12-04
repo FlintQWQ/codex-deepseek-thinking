@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.5
+
+- 新增第六个补丁 `reasoning-persist`：每段思考各自常驻展开，修复"新起一段就把上一段
+  压成一行 / 刷新掉"的问题
+  - 完成态不再退化成标题行，正文保持完整
+  - 内容容器 `expanded` 恒为真
+  - 渲染正文直接使用原始 `content`，不再剥离开头加粗标题
+  - 活动组默认不自动折叠，手动折叠状态仍保留
+- `verify` 增加 `reasoning-persist` 检查项
+
+
 ## v1.0.4
 
 - 新增第五个补丁 `reasoning-content`：前端直接读取 reasoning 的原始 `content`，

@@ -42,7 +42,7 @@ dist/                                 # 产物, 已提交以便直接下载
    CODEX_WEBVIEW_ASAR=/path/to/orig.asar \
      python3 plugin/skills/deepseek-thinking/scripts/patch_engine.py diagnose
    ```
-   四个锚点 `count` 都应为 1。
+   每个锚点 `count` 都应为 1（当前 6 项补丁共 10 个锚点）。
 3. 在副本上跑 `install`，再和已生效的 asar 比对 SHA-256：
    ```bash
    cp orig.asar /tmp/t.asar

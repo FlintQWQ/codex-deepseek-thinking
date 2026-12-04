@@ -1,6 +1,6 @@
 # 兼容性说明
 
-> 最后更新：2026-12 · 适用于 deepseek-thinking v1.0.4
+> 最后更新：2026-12 · 适用于 deepseek-thinking v1.0.5
 
 这个项目能不能用，**不取决于模型叫什么名字，而取决于三件事同时成立**：
 
@@ -161,7 +161,7 @@ Codex 后端会把 `reasoning_text.*` 解析进 reasoning item 的 `content`，�
 否则只有 `summary`，或者两者都为空。这是为什么很多人"数据层确认有 reasoning item，
 但 content 是 null"。
 
-### 3.3 渲染层（五个补丁）
+### 3.3 渲染层（六个补丁）
 
 即使 reasoning item 存在，前端还有几道关：
 
@@ -172,8 +172,9 @@ Codex 后端会把 `reasoning_text.*` 解析进 reasoning item 的 `content`，�
 | `keep-reason` | 活动组组装 `NQNw.c` | 已完成 turn 的 reasoning 不被折叠删除 |
 | `reasoning-standalone` | 活动组组装 `NQNw.c` | reasoning 作为独立项返回，而不是 `return null` 被丢弃 |
 | `reasoning-content` | reasoning 活动项组装 | 用 `content` 代替 `summary` 作为正文，直连即可显示 |
+| `reasoning-persist` | 思考块组件 + 活动组 | 每段思考常驻展开：不再把正文压成一行标题，活动组默认不自动折叠 |
 
-前两个是"看得舒服"，后三个是"看得见"。缺了 `reasoning-standalone`，独立渲染器
+前两个是"看得舒服"，中间三个是"看得见"，最后一个 `reasoning-persist` 是"留得住"。缺了 `reasoning-standalone`，独立渲染器
 根本收不到数据；缺了 `reasoning-content`，只有发 summary 的上游能显示，
 只发 reasoning_text 的上游仍需 `bridge/`。
 

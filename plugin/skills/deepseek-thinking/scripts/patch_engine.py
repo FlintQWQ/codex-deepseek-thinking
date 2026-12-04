@@ -108,6 +108,28 @@ STAND_NEW = (b'case"user-input-response":case"user-message":case"browser-card":'
              b'case"automation-update":')
 
 
+# 第六项: 让每一段 reasoning 都常驻展开, 内容用原始 content 全文.
+# 1) SISf.P 默认不再自动折叠 (persistedCollapsed 仍可手动折叠)
+# 2) nC 中完成态不再把整段收成一行标题
+# 3) 内容容器 expanded 恒为真
+# 4) 渲染文本改用未经摘要处理的原始 content
+# 全部等长替换, 使用注释补齐长度, 不改变 asar 偏移。
+PERSIST_EDITS = [
+    (b'isCollapsed:!i&&(s??!l)', b'isCollapsed:!i&&(s??!1)'),
+    (b'P=!S&&!!T', b'P=!1&&!!T'),
+    (b'L=S?D:T', b'L=D/**/'),
+    (b'F=S?!!D&&(null==M||"resumed"===M):_',
+     b'F=!!1/*!persist-expanded*/' + b' ' * 9),
+    (b'(!(s=(l=j.content.trimStart()).match(/^\\*\\*([^\\n]*?)\\*\\*/))'
+     b'?l.startsWith("**")?"":l:l.slice(s[0].length)).trimStart()',
+     b'j.content.trimStart()/*!persist-raw*/' + b' ' * 80),
+    (b'd=S&&D!==j.content.trimStart()?(0,nb._U)(j.content):null',
+     b'd=S?(0,nb._U)(j.content):null' + b' ' * 27),
+]
+PERSIST_MARK = b'/*!persist-expanded*/'
+PERSIST_RAW_MARK = b'/*!persist-raw*/'
+
+
 class Fail(Exception):
     pass
 
@@ -212,6 +234,22 @@ def plan_standalone(data, table, data_off):
     return [(data.find(STAND_PAT), STAND_NEW)], "ok"
 
 
+def plan_persist(data, table, data_off):
+    if PERSIST_MARK in data and PERSIST_RAW_MARK in data:
+        return None, "already"
+    if len(data) and PERSIST_MARK in data:
+        raise Fail("persist 补丁只打了一部分, 请先 rollback")
+    edits = []
+    for old, new in PERSIST_EDITS:
+        n = data.count(old)
+        if n != 1:
+            raise Fail(f"persist 锚点 {old[:40]!r} 命中 {n} 处")
+        if len(old) != len(new):
+            raise Fail(f"persist 锚点长度不一致: {old[:30]!r}")
+        edits.append((data.find(old), new))
+    return edits, "ok"
+
+
 def plan_content(data, table, data_off):
     if CONTENT_NEW in data:
         return None, "already"
@@ -234,14 +272,15 @@ def apply(args):
     plans, report = [], {}
     for name, fn in (("expand", plan_expand), ("keep", plan_keep),
                      ("standalone", plan_standalone),
-                     ("reasoning-content", plan_content)):
+                     ("reasoning-content", plan_content),
+                     ("persist", plan_persist)):
         edits, status = fn(data, table, data_off)
         report[name] = status
         if edits:
             plans.extend(edits)
 
     if not plans:
-        print("[skip] 五项补丁均已存在, 无需改动")
+        print("[skip] 六项补丁均已存在, 无需改动")
         return 0
 
     # 等长 + 不重叠校验
@@ -273,6 +312,8 @@ def apply(args):
           and b"/*!keep-reason*/" in chk
           and STAND_NEW in chk
           and CONTENT_NEW in chk
+          and PERSIST_MARK in chk
+          and PERSIST_RAW_MARK in chk
           and b'expanded:"none"' in chk)
     if not ok:
         shutil.copy2(bak, asar)
@@ -328,6 +369,8 @@ def verify(args):
     mark("keep-reason", b"/*!keep-reason*/" in data)
     mark("reasoning-standalone", STAND_NEW in data)
     mark("reasoning-content", CONTENT_NEW in data)
+    mark("reasoning-persist",
+         PERSIST_MARK in data and PERSIST_RAW_MARK in data)
 
     try:
         state = json.load(open(STATE_FILE, encoding="utf-8"))
