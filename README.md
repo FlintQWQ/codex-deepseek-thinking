@@ -53,11 +53,16 @@ v1.1.0 已删除它的安装路径，`summary` 只负责把旧直连补丁撤销
 
 ## 安装
 
+> **最省事的方式**：把仓库目录（或解压后的包）拖进 Codex，对它说
+> 「按 AGENTS.md 装好」。`AGENTS.md` 顶部就是一份给 agent 的执行清单，
+> 自检、打补丁、改 config、托管 bridge、验证、故障排查都在里面。
+
+
 ### 1. 装插件（不需要 root）
 
 ```bash
-tar xzf deepseek-thinking-1.1.0.tar.gz
-cd deepseek-thinking-1.1.0
+tar xzf deepseek-thinking-1.1.1.tar.gz
+cd deepseek-thinking-1.1.1
 bash install.sh
 ```
 

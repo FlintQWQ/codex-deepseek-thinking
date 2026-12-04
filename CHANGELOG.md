@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.1.1
+
+- 新增 `AGENTS.md` 上半部分：给「被用户叫来安装的 agent」的执行清单——场景判定、
+  只读自检、上游地址识别、三条安装命令、config 改写规则、bridge 托管、验证标准、
+  常见故障表、严禁项
+- 发布包（tar.gz / zip）现在包含 `AGENTS.md` 与 `CONTRIBUTING.md`，
+  解压后直接把目录丢给 Codex 说「按 AGENTS.md 装好」即可
+- README / README.en 安装章节增加「交给 agent 安装」入口
+- 文档明确 `UPSTREAM_BASE` 只填 scheme + host，config 里的路径必须原样保留
+  （bridge 用 `UPSTREAM + req.url` 拼接，带路径会拼出重复前缀）
+
 ## v1.1.0
 
 - **端口模式回归默认**：`patch_engine.py summary` 会撤销 4 项直连专用补丁

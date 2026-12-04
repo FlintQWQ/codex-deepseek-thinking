@@ -23,9 +23,14 @@ v1.1.0 goes back to the root cause.
 
 ## Install
 
+> **Easiest path:** drag the repo folder (or the extracted archive) into Codex and say
+> "install it following AGENTS.md". The top half of `AGENTS.md` is an execution checklist
+> for agents: preflight, patch, config rewrite, bridge lifecycle, verification, troubleshooting.
+
+
 ```bash
-tar xzf deepseek-thinking-1.1.0.tar.gz
-cd deepseek-thinking-1.1.0
+tar xzf deepseek-thinking-1.1.1.tar.gz
+cd deepseek-thinking-1.1.1
 bash install.sh
 
 # UI patch (port mode): keeps 3 base patches, reverts the 4 direct-mode ones
