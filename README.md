@@ -18,25 +18,24 @@
 - 一轮回答结束后**不会被折叠删除**，历史里随时回看；
 - 思考正文与回答交替出现在消息流里。
 
-## 为什么需要三层
+## 为什么需要补丁
 
 | 层 | 做什么 | 是否需要 |
 |---|---|---|
-| 数据层 `reasoning-bridge` | 把上游的 `reasoning_text.*` 事件复制成 `reasoning_summary_*` | 上游只发 reasoning_text 时需要 |
+| 界面层 `webview` 补丁（5 处） | reasoning 独立渲染、**直接读原始 `content`**、默认展开、完成后保留 | 必需 |
 | 配置层 `config.toml` | `show_raw_agent_reasoning = true`，让 Codex 保存原始思考 | 必需 |
-| 界面层 `webview` 补丁 | 让 reasoning 作为独立项渲染、默认展开、完成后保留 | 必需 |
+| 数据层 `reasoning-bridge` | 把 `reasoning_text.*` 复制成 `reasoning_summary_*` | **可选**，仅作兼容后备 |
 
-只做前两层的话，数据确实进了 Codex，但界面只会闪一下或者干脆不显示——这是很多人
-卡住的地方。
+从 **v1.0.4** 起，界面补丁直接消费 `item/reasoning/textDelta` 累积的原始 `content`
+（`reasoning-content` 补丁），所以**不用本地代理、不用开任何端口，直连上游即可**。
+`bridge/` 只留给"客户端不转发 textDelta"的特殊情况。
 
 ## 前提
 
-- Codex 桌面端（当前仅在 **Linux x64 / Codex 26.1123.101703** 上完整验证）；
+- Codex 桌面端（当前在 **Linux x64 / Codex 26.1123.101703** 上完整验证）；
 - `python3`（脚本用标准库，无第三方依赖）；
-- 你的模型上游满足以下之一：
-  - 直接返回 `response.reasoning_summary_*` 事件；或
-  - 返回 `response.reasoning_text_*` 事件，此时配合 `bridge/` 使用。
-- 仅对**会输出思考原文**的模型有效：DeepSeek、Qwen（thinking 模式）等经 Responses 兼容网关接入的模型已验证；
+- 上游是 **Responses 协议**，并会发 `response.reasoning_text.*`（或 `reasoning_summary_*`）；
+- 仅对**会输出思考原文**的模型有效：DeepSeek、Qwen（thinking 模式）等已验证；
   Chat Completions 端点需要额外适配器。OpenAI o 系 / GPT-5 系只给加密摘要，不适用。
 
 ## 安装
@@ -44,8 +43,8 @@
 ### 1. 装插件（不需要 root）
 
 ```bash
-tar xzf deepseek-thinking-1.0.3.tar.gz
-cd deepseek-thinking-1.0.3
+tar xzf deepseek-thinking-1.0.4.tar.gz
+cd deepseek-thinking-1.0.4
 bash install.sh
 ```
 
@@ -59,18 +58,33 @@ sudo python3 ~/.codex/local-marketplace/plugins/deepseek-thinking/skills/deepsee
 ```
 
 写入前自动备份到 `/var/backups/codex-thinking/`，写完自校验，失败自动回滚。
+五项补丁都是**等长字节替换**，不改变 asar 内部偏移。
 
-### 3. 配置数据层
+### 3. 配置（直连，推荐）
 
-若你的上游已经发 `reasoning_summary_*`，跳过这步，只改 `~/.codex/config.toml`：
+`~/.codex/config.toml`：
 
 ```toml
 show_raw_agent_reasoning = true
 hide_agent_reasoning = false
+
+[model_providers.your_provider]
+base_url = "https://你的上游/compatible-mode/v1"
+wire_api = "responses"
 ```
 
-若上游只发 `reasoning_text_*`，启动代理并把 `base_url` 指过去，
-详见 [bridge/README.md](bridge/README.md)。
+**不需要 `127.0.0.1:8787`，也不需要开机自启任何服务。**
+
+### 3b. 代理模式（可选，兼容后备）
+
+只有当直连后思考仍不显示（说明该客户端没有转发 `item/reasoning/textDelta`）时，
+才需要 `bridge/`：
+
+```toml
+base_url = "http://127.0.0.1:8787/compatible-mode/v1"
+```
+
+启动方式见 [bridge/README.md](bridge/README.md)。
 
 ### 4. 重启并验证
 
@@ -80,15 +94,16 @@ hide_agent_reasoning = false
 bash ~/.codex/local-marketplace/plugins/deepseek-thinking/skills/deepseek-thinking/scripts/verify.sh
 ```
 
-期望输出：
+期望输出（直连模式）：
 
 ```
   expand-default        OK
   keep-reason           OK
   reasoning-standalone  OK
+  reasoning-content     OK
   version               OK   state=26.1123.101703 now=26.1123.101703
   config                OK
-  proxy-8787            OK
+  proxy-8787            N/A  direct mode
 ```
 
 ## 兼容性
@@ -167,11 +182,12 @@ python "$env:USERPROFILE\.codex\local-marketplace\plugins\deepseek-thinking\skil
 `keep-reason` 或 `reasoning-standalone` 没打上，跑 `verify.sh` 看哪项 MISS。
 
 **完全看不到思考块？**
-按顺序查：`verify.sh` 三项是否 OK → `config.toml` 两行是否在 → 8787 是否在监听 →
-是否新开了对话。旧消息不会重绘。
+按顺序查：`verify.sh` 前四项是否 OK → `config.toml` 两行是否在 →
+是否新开了对话（旧消息不会重绘）→ 直连仍不行时才检查 8787 代理。
 
 **只有摘要没有原文？**
-上游只发了 summary。需要 `bridge/` 把 `reasoning_text.*` 复制成 summary 事件。
+v1.0.4 起界面直接读 `content`，正常情况下显示的就是原文。若仍只有摘要，
+说明该 Codex 版本没有转发 `item/reasoning/textDelta`，此时再用 `bridge/` 兜底。
 
 **升级后 Codex 打不开 / 白屏？**
 立刻回滚：`sudo python3 .../patch_engine.py rollback`。如果仍异常，用安装目录下的

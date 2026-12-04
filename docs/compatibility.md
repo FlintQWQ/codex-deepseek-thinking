@@ -1,6 +1,6 @@
 # 兼容性说明
 
-> 最后更新：2026-12 · 适用于 deepseek-thinking v1.0.3
+> 最后更新：2026-12 · 适用于 deepseek-thinking v1.0.4
 
 这个项目能不能用，**不取决于模型叫什么名字，而取决于三件事同时成立**：
 
@@ -18,8 +18,8 @@
 
 1. 上游是 **Responses 协议**，并发出 `response.reasoning_summary_text.*`
    （原生支持，只改 config）；
-2. 上游是 **Responses 协议**，但只发 `response.reasoning_text.*`
-   （加 `bridge/` 即可，本项目默认路径）；
+2. 上游是 **Responses 协议**，只发 `response.reasoning_text.*`
+   （v1.0.4 起**直连即可**，界面直接读原始 content；旧版才需要 `bridge/`）；
 3. 上游是别的协议，但你能在中间加一层**把思考原文翻译成 Responses reasoning 事件**的适配器
    （协议无关，见第五节路线图）。
 
@@ -143,11 +143,17 @@ response.output_item.done         { item: { type: "reasoning", summary: [] } }
 response.completed
 ```
 
-Codex 只把 `reasoning_summary_*` 当作可展示内容。很多网关只发 `reasoning_text_*`，
-于是数据进了会话，界面却是空的。`bridge/server.mjs` 做的就是：
+Codex 后端会把 `reasoning_text.*` 解析进 reasoning item 的 `content`，并通过
+`item/reasoning/textDelta` 通知把增量推给前端。问题出在**前端组件默认只渲染
+`summary`**：很多网关只发 `reasoning_text_*`，`summary` 为空，于是数据进了会话，
+界面却是空的。
 
-> 原样转发所有事件，同时把 `reasoning_text.*` 复制一份成 `reasoning_summary_*`，
-> 并在 `output_item.done` / `response.completed` 里补上 `summary`。
+两条解法：
+
+- **v1.0.4 起（推荐）**：`reasoning-content` 补丁让前端直接读 `content`，
+  不再依赖 `summary`，因此**不需要任何中间层**；
+- 旧版/特殊客户端：`bridge/server.mjs` 把 `reasoning_text.*` 复制一份成
+  `reasoning_summary_*`，并在 `output_item.done` / `response.completed` 里补上 `summary`。
 
 ### 3.2 存储层
 
@@ -155,9 +161,9 @@ Codex 只把 `reasoning_summary_*` 当作可展示内容。很多网关只发 `r
 否则只有 `summary`，或者两者都为空。这是为什么很多人"数据层确认有 reasoning item，
 但 content 是 null"。
 
-### 3.3 渲染层（四个补丁）
+### 3.3 渲染层（五个补丁）
 
-即使 reasoning item 存在，前端还有两道关：
+即使 reasoning item 存在，前端还有几道关：
 
 | 补丁 | 位置 | 作用 |
 |---|---|---|
@@ -165,9 +171,11 @@ Codex 只把 `reasoning_summary_*` 当作可展示内容。很多网关只发 `r
 | `expanded:"none"` | 思考块组件 | 展开后不限高 |
 | `keep-reason` | 活动组组装 `NQNw.c` | 已完成 turn 的 reasoning 不被折叠删除 |
 | `reasoning-standalone` | 活动组组装 `NQNw.c` | reasoning 作为独立项返回，而不是 `return null` 被丢弃 |
+| `reasoning-content` | reasoning 活动项组装 | 用 `content` 代替 `summary` 作为正文，直连即可显示 |
 
-前两个是"看得舒服"，后两个是"看得见"。缺了第四个，独立渲染器根本收不到数据——
-表现就是思考只闪一下、或者完全不出现。
+前两个是"看得舒服"，后三个是"看得见"。缺了 `reasoning-standalone`，独立渲染器
+根本收不到数据；缺了 `reasoning-content`，只有发 summary 的上游能显示，
+只发 reasoning_text 的上游仍需 `bridge/`。
 
 ### 3.4 为什么旧消息不重绘
 
@@ -230,6 +238,7 @@ grep -c '"type":"reasoning"' ~/.codex/sessions/**/*.jsonl | tail -1
 | 幂等安装 / 备份 / 回滚 | ✅ v1.0.0 |
 | 跨平台路径与安装入口 | ✅ v1.0.2（Windows 待实机验证） |
 | 兼容性文档与判定流程 | ✅ v1.0.3 |
+| 直连模式（无端口，读原始 content） | ✅ v1.0.4 |
 | Chat Completions `reasoning_content` 适配 | 🚧 计划中 |
 | Anthropic `thinking` blocks 适配 | 🚧 计划中 |
 | Gemini `thought` parts 适配 | 🚧 计划中 |

@@ -96,6 +96,13 @@ KEEP_NEW = b'/*!keep-reason*/case"commandExecution"'
 STAND_PAT = (b'case"user-input-response":case"user-message":case"browser-card":'
              b'case"worked-for":case"worktree-init":return u(e,"standalone");'
              b'case"reasoning":case"automation-update":')
+
+# 第五项: 让 UI 读 reasoning 的原始 content 而不是 summary。
+# 两者同为 string[]，"summary" 与 "content" 等长, 可等长替换。
+# 这样即使上游不发 reasoning_summary_*（只发 reasoning_text_*），
+# 也不需要本地代理, 直连即可流式显示。
+CONTENT_PAT = b'j[29]!==C.summary?(e=(0,b.W)(C.summary),j[29]=C.summary,j[30]=e)'
+CONTENT_NEW = b'j[29]!==C.content?(e=(0,b.W)(C.content),j[29]=C.content,j[30]=e)' 
 STAND_NEW = (b'case"user-input-response":case"user-message":case"browser-card":'
              b'case"worked-for":case"worktree-init":case"reasoning":return u(e,"standalone");'
              b'case"automation-update":')
@@ -205,6 +212,15 @@ def plan_standalone(data, table, data_off):
     return [(data.find(STAND_PAT), STAND_NEW)], "ok"
 
 
+def plan_content(data, table, data_off):
+    if CONTENT_NEW in data:
+        return None, "already"
+    n = data.count(CONTENT_PAT)
+    if n != 1:
+        raise Fail(f"reasoning-content 锚点命中 {n} 处")
+    return [(data.find(CONTENT_PAT), CONTENT_NEW)], "ok"
+
+
 def apply(args):
     if not os.access(os.path.dirname(args.asar) or ".", os.W_OK):
         print(f"[!] 没有写入权限: {os.path.dirname(args.asar)}")
@@ -217,14 +233,15 @@ def apply(args):
 
     plans, report = [], {}
     for name, fn in (("expand", plan_expand), ("keep", plan_keep),
-                     ("standalone", plan_standalone)):
+                     ("standalone", plan_standalone),
+                     ("reasoning-content", plan_content)):
         edits, status = fn(data, table, data_off)
         report[name] = status
         if edits:
             plans.extend(edits)
 
     if not plans:
-        print("[skip] 四项补丁均已存在, 无需改动")
+        print("[skip] 五项补丁均已存在, 无需改动")
         return 0
 
     # 等长 + 不重叠校验
@@ -255,6 +272,7 @@ def apply(args):
     ok = (len(chk) == len(data)
           and b"/*!keep-reason*/" in chk
           and STAND_NEW in chk
+          and CONTENT_NEW in chk
           and b'expanded:"none"' in chk)
     if not ok:
         shutil.copy2(bak, asar)
@@ -309,6 +327,7 @@ def verify(args):
     mark("expand-default", b'expanded:"none"' in data and b"useState(!0)" in data)
     mark("keep-reason", b"/*!keep-reason*/" in data)
     mark("reasoning-standalone", STAND_NEW in data)
+    mark("reasoning-content", CONTENT_NEW in data)
 
     try:
         state = json.load(open(STATE_FILE, encoding="utf-8"))
@@ -331,14 +350,19 @@ def verify(args):
     except Exception:
         cfg = ""
     mark("config", "show_raw_agent_reasoning = true" in cfg
-         and '8787' in cfg)
+         and "hide_agent_reasoning = false" in cfg)
 
     import socket
     s = socket.socket()
     s.settimeout(0.5)
     port_ok = s.connect_ex(("127.0.0.1", 8787)) == 0
     s.close()
-    mark("proxy-8787", port_ok)
+    if "8787" in cfg:
+        mark("proxy-8787", port_ok)
+    elif port_ok:
+        rows.append(("proxy-8787", "N/A", "direct mode, port idle"))
+    else:
+        rows.append(("proxy-8787", "N/A", "direct mode"))
 
     width = max(len(r[0]) for r in rows)
     for name, st, detail in rows:
@@ -379,7 +403,8 @@ def diagnose(args):
     for label, needle in (("expanded", EXPAND_OLD_VALUE),
                           ("useState", USE_STATE_OLD),
                           ("keep", KEEP_PAT),
-                          ("standalone", STAND_PAT)):
+                          ("standalone", STAND_PAT),
+                          ("content", CONTENT_PAT)):
         n = data.count(needle)
         print(f"  {label:<10} count={n}")
         if n == 1:

@@ -9,8 +9,8 @@ inside the Codex desktop conversation stream** — not a sidebar, not a separate
 ## Install
 
 ```bash
-tar xzf deepseek-thinking-1.0.3.tar.gz
-cd deepseek-thinking-1.0.3
+tar xzf deepseek-thinking-1.0.4.tar.gz
+cd deepseek-thinking-1.0.4
 bash install.sh
 sudo python3 ~/.codex/local-marketplace/plugins/deepseek-thinking/skills/deepseek-thinking/scripts/patch_engine.py install
 ```
@@ -22,8 +22,9 @@ show_raw_agent_reasoning = true
 hide_agent_reasoning = false
 ```
 
-If your upstream only emits `response.reasoning_text.*`, run the SSE bridge in
-`bridge/` and point `base_url` at `http://127.0.0.1:8787/v1`.
+Since v1.0.4 the UI patch reads the raw `content` directly, so **no local proxy or
+open port is needed** — point `base_url` straight at your upstream. The `bridge/`
+is kept only as a fallback for clients that do not forward `item/reasoning/textDelta`.
 
 Fully quit and reopen Codex, start a **new** turn, then verify:
 

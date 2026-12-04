@@ -5,7 +5,7 @@ description: 检查、重打或回滚 Codex 桌面端"DeepSeek 思考流常驻�
 
 # DeepSeek Thinking 补丁维护
 
-这个 skill 维护的是 `webview.asar` 里的 4 处等长补丁，让 DeepSeek 的原始 reasoning
+这个 skill 维护的是 `webview.asar` 里的 5 处等长补丁，让 DeepSeek 的原始 reasoning
 以独立、默认展开、完成后不消失的 Thought 块渲染在对话流里。
 
 ## 判断当前状态
@@ -14,10 +14,11 @@ description: 检查、重打或回滚 Codex 桌面端"DeepSeek 思考流常驻�
 bash <skill>/scripts/verify.sh
 ```
 
-- 全部 `OK` → 直接告诉用户"补丁在，代理正常"，不要做别的。
-- `expand-default` / `keep-reason` / `reasoning-standalone` 任一 `MISS`
+- 全部 `OK`（或 `proxy-8787` 显示 `N/A direct mode`）→ 直接告诉用户补丁在，不要做别的。
+- `expand-default` / `keep-reason` / `reasoning-standalone` / `reasoning-content` 任一 `MISS`
   → 补丁丢失，通常是 Codex 升级导致，进入"重打"。
-- `proxy-8787` MISS → 先确认 `reasoning-bridge/server.mjs` 进程，再谈补丁。
+- `proxy-8787` MISS 且 `config.toml` 里写了 `8787` → 确认 `reasoning-bridge/server.mjs` 进程；
+  直连模式显示 `N/A` 属正常。
 - `version` 显示 `state=A now=B` → 明确告诉用户版本变了，需要重打。
 
 ## 重打补丁
@@ -40,8 +41,8 @@ sudo bash <skill>/scripts/install.sh
 python3 <skill>/scripts/patch_engine.py diagnose
 ```
 
-查看四个锚点的 `count` 和所属文件。若 `expanded:"8.75rem"` 或
-`case"reasoning":case"commandExecution"` 的 count 变成 0，说明新版前端结构变了，
+查看五个锚点的 `count` 和所属文件。若 `expanded:"8.75rem"`、
+`case"reasoning":case"commandExecution"` 或 `C.summary` 的 count 变成 0，说明新版前端结构变了，
 需要人工在新 chunk 里重新定位，然后更新 `patch_engine.py` 顶部的锚点常量。
 不要盲目放宽成模糊匹配后写入。
 
@@ -56,5 +57,7 @@ sudo bash <skill>/scripts/rollback.sh
 ## 风险与边界
 
 - 修改的是官方安装目录下的 `webview.asar`，属于非官方改动，Codex 升级会覆盖。
-- 补丁只改前端渲染分支，不改变发给模型的数据，也不影响計费与安全策略。
+- 补丁只改前端渲染分支，不改变发给模型的数据，也不影响计费与安全策略。
+- `reasoning-content` 读的是原始 `content`；若某模型只有 `summary`（如 OpenAI o 系），
+  该模式下会显示为空，这类模型本就不适用本项目。
 - 若 Codex 启用了完整性校验/签名校验，补丁可能导致启动异常，此时立刻回滚。

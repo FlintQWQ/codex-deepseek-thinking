@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.4
+
+- 新增第五个补丁 `reasoning-content`：前端直接读取 reasoning 的原始 `content`，
+  不再依赖 `summary`
+- **直连模式**：不再需要本地 8787 代理，无需开机自启，重启电脑不受影响
+- `bridge/` 降级为可选兼容后备，仅在客户端不转发 `item/reasoning/textDelta` 时使用
+- `verify` 支持直连模式（`proxy-8787` 显示 `N/A direct mode`）
+- 文档补充直连模式安装步骤与原理
+
+
 ## v1.0.3
 
 - 新增 [docs/compatibility.md](docs/compatibility.md)：协议判定公式、六类上游形式对照、
