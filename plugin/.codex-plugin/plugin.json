@@ -1,0 +1,35 @@
+{
+  "name": "deepseek-thinking",
+  "version": "1.0.2",
+  "description": "Keep and expand DeepSeek raw reasoning inside the Codex desktop conversation stream.",
+  "author": {
+    "name": "local"
+  },
+  "license": "MIT",
+  "keywords": [
+    "deepseek",
+    "reasoning",
+    "thinking",
+    "codex-desktop",
+    "webview-patch"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "DeepSeek Thinking",
+    "shortDescription": "Show DeepSeek raw reasoning in chat",
+    "longDescription": "Patches the Codex desktop webview so DeepSeek raw reasoning renders as a persistent, expanded Thought block inside the conversation stream. Idempotent installer with backup, verification and rollback.",
+    "developerName": "local",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Check whether the DeepSeek thinking-stream patch is still active",
+      "Re-apply the DeepSeek thinking-stream patch after a Codex update"
+    ],
+    "brandColor": "#4D6BFE",
+    "composerIcon": "./assets/icon.svg",
+    "logo": "./assets/icon.svg",
+    "screenshots": []
+  }
+}
