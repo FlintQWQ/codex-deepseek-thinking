@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.1.0
+
+- **端口模式回归默认**：`patch_engine.py summary` 会撤销 4 项直连专用补丁
+  （`reasoning-content` / `persist` / `persist-v2` / `header-toggle`），
+  只保留 `expand-default` / `keep-reason` / `reasoning-standalone`，
+  让 UI 回到原生 summary 渲染路径
+- **从根因上修复多段问题**：直连模式"新一段顶掉上一段""完成后没有 Thought 头"
+  不再靠叠加补丁去修，而是直接不破坏原生渲染逻辑
+- 新增 `scripts/install-launcher.sh`：把 bridge 装成 Codex 生命周期托管
+  - 端口空闲则拉起 bridge，再 `exec` 真正的 Codex，bridge 成为 Codex 的直接子进程
+  - 用户级 `chatgpt.desktop` 覆盖菜单入口，不改系统文件
+  - `setsid` 守护在所有 `ChatGPT` 进程退出后停桥，端口随 Codex 释放
+  - `--uninstall` 一键还原
+- 新增 `bridge/launch-codex.sh.in` 启动器模板
+- `verify` 支持 `OFF` 状态（端口模式下四项显示"已撤销"而不是 MISS）
+- **删除直连安装路径**：`patch_engine.py` 从 690 行收敛到单一职责，只保留
+  `summary` / `verify` / `rollback` / `diagnose`；不再提供 `install`
+- 删除 `bridge/codex-thinking-bridge.service`（旧常驻方案，与生命周期托管冲突）
+- README / README.en 全面改写：端口模式为唯一支持模式
+
 ## v1.0.7
 
 - 新增第八个补丁 `reasoning-header-toggle`：恢复完成态的 Thought 标题头与折叠菜单

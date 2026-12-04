@@ -19,7 +19,7 @@
 1. 上游是 **Responses 协议**，并发出 `response.reasoning_summary_text.*`
    （原生支持，只改 config）；
 2. 上游是 **Responses 协议**，只发 `response.reasoning_text.*`
-   （v1.0.4 起**直连即可**，界面直接读原始 content；旧版才需要 `bridge/`）；
+   （需要 `bridge/` 把它复制成 `reasoning_summary_*`；v1.1.0 起不再提供直连模式）；
 3. 上游是别的协议，但你能在中间加一层**把思考原文翻译成 Responses reasoning 事件**的适配器
    （协议无关，见第五节路线图）。
 
@@ -161,26 +161,22 @@ Codex 后端会把 `reasoning_text.*` 解析进 reasoning item 的 `content`，�
 否则只有 `summary`，或者两者都为空。这是为什么很多人"数据层确认有 reasoning item，
 但 content 是 null"。
 
-### 3.3 渲染层（八个补丁）
+### 3.3 渲染层（三项基础补丁）
 
-即使 reasoning item 存在，前端还有几道关：
+即使 reasoning item 存在，前端还有几道关。端口模式只保留三项：
 
 | 补丁 | 位置 | 作用 |
 |---|---|---|
-| `useState(!0)` | 思考块组件 | 默认展开 |
-| `expanded:"none"` | 思考块组件 | 展开后不限高 |
-| `keep-reason` | 活动组组装 `NQNw.c` | 已完成 turn 的 reasoning 不被折叠删除 |
-| `reasoning-standalone` | 活动组组装 `NQNw.c` | reasoning 作为独立项返回，而不是 `return null` 被丢弃 |
-| `reasoning-content` | reasoning 活动项组装 | 用 `content` 代替 `summary` 作为正文，直连即可显示 |
-| `reasoning-persist` | 思考块组件 + 活动组 | 每段思考常驻展开：不再把正文压成一行标题，活动组默认不自动折叠 |
-| `reasoning-persist-v2` | role 判定 + 活动组 + 流式渲染 | 回合结束后 reasoning 仍归为 `keep`；忽略历史 turn 的默认折叠；流式阶段直接用原始 `content` |
-| `reasoning-header-toggle` | 思考块 header | 完成态保留可点击的 Thought 标题头，默认展开、点击可折叠 |
+| `expand-default` | 思考块组件 | 默认展开，且展开后不限高 |
+| `keep-reason` | 活动组组装 `NQNw.c` | 已完成的 reasoning 不被折叠删除 |
+| `reasoning-standalone` | 活动组组装 `NQNw.c` | reasoning 作为独立项渲染，而不是被丢弃 |
 
-前两个是"看得舒服"，中间三个是"看得见"，最后三个 `reasoning-persist` / `reasoning-persist-v2` /
-`reasoning-header-toggle` 是"留得住"——分别保证单段展开、多段与回合结束后不消失、
-以及完成态仍有可点击的折叠菜单。缺了 `reasoning-standalone`，独立渲染器
-根本收不到数据；缺了 `reasoning-content`，只有发 summary 的上游能显示，
-只发 reasoning_text 的上游仍需 `bridge/`。
+数据层由 `bridge/` 负责：把 `reasoning_text.*` 复制成 `reasoning_summary_*`，
+让 UI 走原生 summary 渲染路径。
+
+v1.0.4–v1.0.7 还额外打过四项直连补丁（`reasoning-content` / `persist` /
+`persist-v2` / `header-toggle`），让 UI 直接读 `content`。这些补丁会和原生
+header、活动组、role 判定冲突，v1.1.0 已全部废弃；`summary` 会自动撤销它们。
 
 ### 3.4 为什么旧消息不重绘
 
@@ -223,7 +219,7 @@ curl -N https://your-gateway/v1/responses \
 bash ~/.codex/local-marketplace/plugins/deepseek-thinking/skills/deepseek-thinking/scripts/verify.sh
 ```
 
-八项全 OK，再新开一轮对话看效果。
+前三项 OK、后四项 OFF、`proxy-8787` OK，再新开一轮对话看效果。
 
 ### 第 4 步：看会话存档
 
@@ -243,7 +239,7 @@ grep -c '"type":"reasoning"' ~/.codex/sessions/**/*.jsonl | tail -1
 | 幂等安装 / 备份 / 回滚 | ✅ v1.0.0 |
 | 跨平台路径与安装入口 | ✅ v1.0.2（Windows 待实机验证） |
 | 兼容性文档与判定流程 | ✅ v1.0.3 |
-| 直连模式（无端口，读原始 content） | ✅ v1.0.4 |
+| 直连模式（无端口，读原始 content） | ❌ v1.1.0 移除，回归端口模式 |
 | Chat Completions `reasoning_content` 适配 | 🚧 计划中 |
 | Anthropic `thinking` blocks 适配 | 🚧 计划中 |
 | Gemini `thought` parts 适配 | 🚧 计划中 |

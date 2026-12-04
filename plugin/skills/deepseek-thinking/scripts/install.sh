@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 安装/重装 Codex 思考流补丁（幂等）
+# 重打 Codex 思考流补丁（幂等；端口模式，撤销直连补丁）
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 if [ "$(id -u)" -ne 0 ]; then
@@ -7,4 +7,4 @@ if [ "$(id -u)" -ne 0 ]; then
   echo "    sudo bash \"$HERE/install.sh\""
   exit 1
 fi
-exec python3 "$HERE/patch_engine.py" install "$@"
+exec python3 "$HERE/patch_engine.py" summary "$@"

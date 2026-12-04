@@ -38,5 +38,5 @@ if (Get-Process -Name "ChatGPT", "Codex" -ErrorAction SilentlyContinue) {
     exit 1
 }
 
-& $python $plug install
+& $python $plug summary
 exit $LASTEXITCODE

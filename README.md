@@ -16,36 +16,37 @@
 - 思考块**默认展开**，不再需要每次点开；
 - 展开后**不限高**，长思考不会被截成一条；
 - 一轮回答结束后**不会被折叠删除**，历史里随时回看；
-- 思考正文与回答交替出现在消息流里。
+- 思考正文与回答交替出现在消息流里；
+- 多段思考各自独立保留，回答完成后仍有可点击的 `Thought` 标题头。
 
-## 为什么需要补丁
+## 工作方式
 
-| 层 | 做什么 | 是否需要 |
-|---|---|---|
-| 界面层 `webview` 补丁（8 项） | reasoning 独立渲染、**直接读原始 `content`**、默认展开、完成后保留 | 必需 |
-| 配置层 `config.toml` | `show_raw_agent_reasoning = true`，让 Codex 保存原始思考 | 必需 |
-| 数据层 `reasoning-bridge` | 把 `reasoning_text.*` 复制成 `reasoning_summary_*` | **可选**，仅作兼容后备 |
+`bridge/` 把 `reasoning_text.*` 复制成 `reasoning_summary_*`，UI 走原生 summary 渲染；
+界面层只保留 3 项基础补丁。这是目前唯一支持的模式。
 
-从 **v1.0.4** 起，界面补丁直接消费 `item/reasoning/textDelta` 累积的原始 `content`
-（`reasoning-content` 补丁），所以**不用本地代理、不用开任何端口，直连上游即可**。
-`bridge/` 只留给"客户端不转发 textDelta"的特殊情况。
+v1.0.4–v1.0.7 曾提供"直连模式"（不需要代理，额外 4 项补丁让 UI 直接读 `content`）。
+v1.1.0 已删除它的安装路径，`summary` 只负责把旧直连补丁撤销干净。
 
-**v1.0.5** 增加 `reasoning-persist` 补丁：每一段思考都作为独立区块常驻展开，
-不再在新的一段开始时把上一段收成一行标题；活动组也不再随最终回答自动折叠。
+**为什么不用直连。** Codex 的思考块本来就是围绕 `summary` 设计的一等公民：
+分段、完成态标题头、折叠菜单、活动组归类、role 判定全都基于它。上游只发
+`reasoning_text` 时，让 bridge 补一份 `summary` 是最小适配；反过来改 UI 去读
+`content`，会和这些逻辑互相打架，典型症状就是"新一段思考顶掉上一段""回答完成后
+没有 Thought 头""点开的思考流又消失"。v1.0.4–v1.0.7 的直连补丁链一直在修这些
+症状，v1.1.0 回到根因：**不改 UI 的渲染路径，只补数据层缺的那一类事件。**
 
-**v1.0.6** 增加 `reasoning-persist-v2`：reasoning 在回合结束后始终归为 `keep`，
-不会被塞进可折叠的 disclosure 区；同时忽略历史 turn 的默认折叠状态，并让流式阶段
-直接显示原始 `content`。这修复了“第二/第三段出现后前几段消失”和“回答完成后
-展开的思考流消失”。
+端口模式下保留的 3 项界面补丁：
 
-**v1.0.7** 增加 `reasoning-header-toggle`：把完成态的 Thought 标题头恢复回来，
-它带一个可点击的展开/折叠菜单。默认仍然展开，点一下可以收起，再点展开。流式阶段
-保持常驻展开。
+- `expand-default`：思考块默认展开、不限高；
+- `keep-reason`：思考不被当成普通"活动"吞掉；
+- `reasoning-standalone`：思考作为独立区块渲染。
+
+直连专用的 4 项（`reasoning-content` / `persist` / `persist-v2` / `header-toggle`）
+在端口模式下会被 `summary` 命令自动撤销。
 
 ## 前提
 
 - Codex 桌面端（当前在 **Linux x64 / Codex 26.1123.101703** 上完整验证）；
-- `python3`（脚本用标准库，无第三方依赖）；
+- `python3`（脚本用标准库，无第三方依赖）；端口模式另需 `node` 18+；
 - 上游是 **Responses 协议**，并会发 `response.reasoning_text.*`（或 `reasoning_summary_*`）；
 - 仅对**会输出思考原文**的模型有效：DeepSeek、Qwen（thinking 模式）等已验证；
   Chat Completions 端点需要额外适配器。OpenAI o 系 / GPT-5 系只给加密摘要，不适用。
@@ -55,24 +56,25 @@
 ### 1. 装插件（不需要 root）
 
 ```bash
-tar xzf deepseek-thinking-1.0.7.tar.gz
-cd deepseek-thinking-1.0.7
+tar xzf deepseek-thinking-1.1.0.tar.gz
+cd deepseek-thinking-1.1.0
 bash install.sh
 ```
 
 脚本会：复制插件到 `~/.codex/local-marketplace/plugins/`、合并 marketplace 清单、
 执行 `codex plugin add deepseek-thinking@local`，最后打印下一步命令。
 
-### 2. 打界面补丁（需要 sudo）
+### 2. 打界面补丁（需要 sudo，端口模式）
 
 ```bash
-sudo python3 ~/.codex/local-marketplace/plugins/deepseek-thinking/skills/deepseek-thinking/scripts/patch_engine.py install
+sudo python3 ~/.codex/local-marketplace/plugins/deepseek-thinking/skills/deepseek-thinking/scripts/patch_engine.py summary
 ```
 
-写入前自动备份到 `/var/backups/codex-thinking/`，写完自校验，失败自动回滚。
-八项补丁都是**等长字节替换**，不改变 asar 内部偏移。
+`summary` 会：撤销 4 项直连专用补丁、确保 3 项基础补丁在位、写入前自动备份到
+`/var/backups/codex-thinking/`、写完自校验，失败自动回滚。全部等长字节替换，不改
+asar 内部偏移。
 
-### 3. 配置（直连，推荐）
+### 3. 配置：指向本机 bridge
 
 `~/.codex/config.toml`：
 
@@ -81,41 +83,61 @@ show_raw_agent_reasoning = true
 hide_agent_reasoning = false
 
 [model_providers.your_provider]
-base_url = "https://你的上游/compatible-mode/v1"
+base_url = "http://127.0.0.1:8787/compatible-mode/v1"
 wire_api = "responses"
 ```
 
-**不需要 `127.0.0.1:8787`，也不需要开机自启任何服务。**
+`8787` 只监听 `127.0.0.1`，不对外暴露；bridge 不落盘请求内容，也不记录密钥。
 
-### 3b. 代理模式（可选，兼容后备）
+### 4. 让 bridge 随 Codex 启停（Linux）
 
-只有当直连后思考仍不显示（说明该客户端没有转发 `item/reasoning/textDelta`）时，
-才需要 `bridge/`：
-
-```toml
-base_url = "http://127.0.0.1:8787/compatible-mode/v1"
+```bash
+bash scripts/install-launcher.sh
+# 或指定上游（config 里 base_url 已改成 8787 时也可自动从旧安装/日志推断）
+UPSTREAM_BASE=https://你的上游 bash scripts/install-launcher.sh
 ```
 
-启动方式见 [bridge/README.md](bridge/README.md)。
+脚本做三件事：
 
-### 4. 重启并验证
+1. 复制 bridge 到 `~/.local/share/codex-thinking/`；
+2. 生成 `~/.local/share/codex-thinking/launch-codex.sh`：端口空闲就拉起 bridge，再
+   `exec` 真正的 Codex —— bridge 因此成为 **Codex 的直接子进程**；
+3. 写一个用户级 `~/.local/share/applications/chatgpt.desktop` 覆盖系统入口，`Exec`
+   指向这个包装脚本（系统文件不动）。
 
-完全退出 Codex 再打开，**新开一轮对话**（旧消息不会重绘），然后：
+此外包装脚本会挂一个 `setsid` 守护：所有 `ChatGPT` 进程退出后补一刀停掉 bridge。
+所以效果是 **开 Codex 就有 8787，关 Codex 就释放端口**；Codex 内部自动重启时进程
+不断，bridge 不会被误杀。
+
+卸载：
+
+```bash
+bash scripts/install-launcher.sh --uninstall
+```
+
+> 不想用菜单启动托管，也可以手动前台起：`UPSTREAM_BASE=... node bridge/server.mjs`。
+
+### 5. 重启并验证
+
+完全退出 Codex，**从菜单重新打开**（这样才会走启动器），新开一轮对话：
 
 ```bash
 bash ~/.codex/local-marketplace/plugins/deepseek-thinking/skills/deepseek-thinking/scripts/verify.sh
 ```
 
-期望输出（直连模式）：
+期望输出（端口模式）：
 
 ```
-  expand-default        OK
-  keep-reason           OK
-  reasoning-standalone  OK
-  reasoning-content     OK
-  version               OK   state=26.1123.101703 now=26.1123.101703
-  config                OK
-  proxy-8787            N/A  direct mode
+  expand-default           OK
+  keep-reason              OK
+  reasoning-standalone     OK
+  reasoning-content        OFF  ported mode: 已撤销
+  reasoning-persist        OFF  ported mode: 已撤销
+  reasoning-persist-v2     OFF  ported mode: 已撤销
+  reasoning-header-toggle  OFF  ported mode: 已撤销
+  version                  OK   state=26.1123.101703 now=26.1123.101703
+  config                   OK
+  proxy-8787               OK
 ```
 
 ## 兼容性
@@ -145,8 +167,8 @@ OpenAI o 系 / GPT-5 系只暴露加密 summary，拿不到原文，不属于本
 ```bash
 # 先看状态
 bash .../scripts/verify.sh
-# 再重打
-sudo python3 .../scripts/patch_engine.py install
+# 再重打（端口模式）
+sudo python3 .../scripts/patch_engine.py summary
 ```
 
 脚本是幂等的：已经打过就跳过；版本变了会明确提示；前端结构改到锚点都找不到时会
@@ -194,17 +216,18 @@ python "$env:USERPROFILE\.codex\local-marketplace\plugins\deepseek-thinking\skil
 `keep-reason` 或 `reasoning-standalone` 没打上，跑 `verify.sh` 看哪项 MISS。
 
 **新起一段思考，上一段就变成一行 / 消失？**
-`reasoning-persist` / `reasoning-persist-v2` 没打上。v1.0.6 的第七项补丁修复
-“完成后的折叠”和“多段互相刷新”；v1.0.7 的第八项 `reasoning-header-toggle`
-恢复完成态可点击的 Thought 菜单。`verify.sh` 里有对应的两行。
+基本都是直连模式在作祟：`content` 不是 UI 的一等公民，多段会互相顶掉。回到端口模式
+（`patch_engine.py summary` + `config.toml` 指向 8787）即可，这几项 UI 补丁会被
+自动撤销，渲染回到原生 summary 路径。
 
 **完全看不到思考块？**
-按顺序查：`verify.sh` 前四项是否 OK → `config.toml` 两行是否在 →
-是否新开了对话（旧消息不会重绘）→ 直连仍不行时才检查 8787 代理。
+按顺序查：`verify.sh` 前四项是否 OK → `config.toml` 是否指向 8787 且 `proxy-8787`
+为 OK → 是否新开了对话（旧消息不会重绘）→ `~/.local/share/codex-thinking/bridge.log`
+有没有 `listening on`。
 
 **只有摘要没有原文？**
-v1.0.4 起界面直接读 `content`，正常情况下显示的就是原文。若仍只有摘要，
-说明该 Codex 版本没有转发 `item/reasoning/textDelta`，此时再用 `bridge/` 兜底。
+端口模式显示的就是上游 `reasoning_text` 的原文（bridge 只是把它复制成 summary
+事件），不存在"只剩摘要"的问题。若内容很短，检查上游是否本身只发了摘要。
 
 **升级后 Codex 打不开 / 白屏？**
 立刻回滚：`sudo python3 .../patch_engine.py rollback`。如果仍异常，用安装目录下的
@@ -226,11 +249,13 @@ v1.0.4 起界面直接读 `content`，正常情况下显示的就是原文。若
 │       ├── SKILL.md
 │       └── scripts/patch_engine.py
 ├── docs/compatibility.md       # 兼容性说明（协议 / 模型矩阵 / 自测）
-├── bridge/                     # 可选的 SSE 改写代理
+├── bridge/                     # SSE 改写代理（端口模式核心）
 │   ├── server.mjs
-│   ├── config.example.toml
-│   └── codex-thinking-bridge.service
-└── scripts/merge_marketplace.py
+│   ├── launch-codex.sh.in      # 启动器模板（随 Codex 启停）
+│   └── config.example.toml
+└── scripts/
+    ├── install-launcher.sh     # 安装生命周期托管
+    └── merge_marketplace.py
 ```
 
 ## Codex 版本兼容性

@@ -6,31 +6,65 @@ inside the Codex desktop conversation stream** — not a sidebar, not a separate
 > Unofficial. Not affiliated with OpenAI or DeepSeek. It patches `webview.asar` in the
 > local installation; Codex updates overwrite it. Use at your own risk.
 
+## Two modes
+
+| Mode | Data layer | UI layer | Status |
+|---|---|---|---|
+| **Port mode** | `bridge/` copies `reasoning_text.*` into `reasoning_summary_*` | 3 base patches only; UI uses the native summary path | ✅ default |
+| Direct mode | no proxy | 4 extra patches making the UI read `content` | ⚠️ experimental |
+
+Codex renders thought blocks around `summary`: segmentation, finished-state header,
+collapse menu and activity grouping all depend on it. When an upstream only emits
+`reasoning_text`, injecting a matching `summary` is the minimal fix. Rewriting the UI
+to read `content` instead collides with that logic and produces the classic symptoms:
+a new segment replaces the previous one, the finished turn loses its Thought header,
+and an expanded stream disappears. v1.0.4–v1.0.7 kept patching those symptoms;
+v1.1.0 goes back to the root cause.
+
 ## Install
 
 ```bash
-tar xzf deepseek-thinking-1.0.7.tar.gz
-cd deepseek-thinking-1.0.7
+tar xzf deepseek-thinking-1.1.0.tar.gz
+cd deepseek-thinking-1.1.0
 bash install.sh
-sudo python3 ~/.codex/local-marketplace/plugins/deepseek-thinking/skills/deepseek-thinking/scripts/patch_engine.py install
+
+# UI patch (port mode): keeps 3 base patches, reverts the 4 direct-mode ones
+sudo python3 ~/.codex/local-marketplace/plugins/deepseek-thinking/skills/deepseek-thinking/scripts/patch_engine.py summary
 ```
 
-Then set in `~/.codex/config.toml`:
+Point `~/.codex/config.toml` at the local bridge:
 
 ```toml
 show_raw_agent_reasoning = true
 hide_agent_reasoning = false
+
+[model_providers.your_provider]
+base_url = "http://127.0.0.1:8787/compatible-mode/v1"
+wire_api = "responses"
 ```
 
-Since v1.0.7 the finished Thought keeps a clickable expand/collapse header (`reasoning-header-toggle`), still expanded by default. Since v1.0.6 reasoning is always classified as `keep`, so earlier segments and the finished turn survive (`reasoning-persist-v2`). Since v1.0.5 every reasoning segment stays expanded and persistent (`reasoning-persist`). Since v1.0.4 the UI patch reads the raw `content` directly, so **no local proxy or
-open port is needed** — point `base_url` straight at your upstream. The `bridge/`
-is kept only as a fallback for clients that do not forward `item/reasoning/textDelta`.
+### Bridge lifecycle (Linux)
 
-Fully quit and reopen Codex, start a **new** turn, then verify:
+```bash
+bash scripts/install-launcher.sh
+```
+
+This copies the bridge to `~/.local/share/codex-thinking/`, generates a launcher that
+starts the bridge and then `exec`s the real Codex (so the bridge becomes a direct child
+of Codex), and installs a user-level `chatgpt.desktop` that points at the launcher.
+A `setsid` watchdog stops the bridge once no `ChatGPT` process is left, so the port is
+released when Codex quits. Uninstall with `scripts/install-launcher.sh --uninstall`.
+
+Alternatively run the bridge in the foreground (`UPSTREAM_BASE=... node bridge/server.mjs`).
+
+Fully quit and reopen Codex **from the menu**, start a **new** turn, then verify:
 
 ```bash
 bash ~/.codex/local-marketplace/plugins/deepseek-thinking/skills/deepseek-thinking/scripts/verify.sh
 ```
+
+Expected: `expand-default` / `keep-reason` / `reasoning-standalone` OK,
+the four direct-mode patches OFF, `proxy-8787` OK.
 
 ## Compatibility
 
@@ -50,13 +84,15 @@ the rendering pipeline, and a 5-minute self-test.
 
 ## After a Codex update
 
-The patch is lost; re-run `patch_engine.py install`. It is idempotent, backs up
-automatically, verifies after writing, and refuses to write if anchors no longer match.
+The asar is replaced, so the patch is lost; re-run `patch_engine.py summary`. The script
+is idempotent, backs up automatically, verifies after writing, and refuses to write when
+anchors no longer match. The launcher survives updates.
 
 ## Rollback
 
 ```bash
 sudo python3 .../scripts/patch_engine.py rollback
+bash scripts/install-launcher.sh --uninstall
 ```
 
 Tested on Codex 26.1123.101703 (Linux x64). MIT licensed.

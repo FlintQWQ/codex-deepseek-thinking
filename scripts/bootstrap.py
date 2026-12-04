@@ -56,13 +56,13 @@ def main():
     print()
     print("=" * 62)
     if os.name == "nt":
-        print(" 最后一步：打界面补丁（管理员 PowerShell）")
-        print(f'   python "{PY}" install')
+        print(" 最后一步：打界面补丁（管理员 PowerShell，端口模式）")
+        print(f'   python "{PY}" summary')
         print()
         print(" 打补丁前必须完全退出 Codex（Windows 会锁住 asar 文件）。")
     else:
-        print(" 最后一步：打界面补丁（需要 root）")
-        print(f'   sudo python3 "{PY}" install')
+        print(" 最后一步：打界面补丁（需要 root，端口模式）")
+        print(f'   sudo python3 "{PY}" summary')
     print("=" * 62)
     return 0
 

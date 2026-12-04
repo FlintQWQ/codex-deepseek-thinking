@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""DeepSeek Thinking — Codex 桌面端思考流补丁引擎。
+"""DeepSeek Thinking — Codex 桌面端思考流补丁引擎（端口模式）。
 
-特性:
-  * 幂等: 已打过则跳过
-  * 可重定位: 不依赖固定 offset, 全文件按语义 pattern 搜索
-  * 等长替换: 不改变 asar 内部偏移
-  * 升级感知: 比对版本号/哈希, 提示重新打补丁
-  * 备份保留最近 N 份, 支持一键回滚
+职责只有一件事：让 webview.asar 保持在端口模式。
+
+  * summary  撤销 4 项废弃的直连补丁，并确保 3 项基础 UI 补丁在位（幂等）
+  * verify   只读检查补丁 / 版本 / config / 8787
+  * rollback 从备份恢复 webview.asar
+  * diagnose 打印锚点命中情况
+
+所有改动均为等长替换，不改变 asar 内部偏移。
 
 用法:
-  sudo python3 patch_engine.py install
+  sudo python3 patch_engine.py summary
          python3 patch_engine.py verify
-  sudo python3 patch_engine.py rollback [备份文件]
+  sudo python3 patch_engine.py rollback [--file 备份文件]
          python3 patch_engine.py diagnose
 """
 import argparse
@@ -40,6 +42,10 @@ ASAR_CANDIDATES = [
 ]
 
 
+class Fail(Exception):
+    pass
+
+
 def detect_asar():
     for p in ASAR_CANDIDATES:
         if p and os.path.isfile(p):
@@ -54,6 +60,8 @@ def meta_path(asar):
         if os.path.isfile(p):
             return p
     return ""
+
+
 def _user_data_dir():
     if os.name == "nt":
         base = (os.environ.get("LOCALAPPDATA")
@@ -82,38 +90,31 @@ STATE_FILE = os.path.join(STATE_DIR, "state.json")
 BACKUP_DIR = os.environ.get("CODEX_THINKING_BACKUP", _backup_dir())
 KEEP_BACKUPS = 2
 
-# ---- 语义锚点 (升级后只要这些字符串还在, 脚本就能自动重定位) ----------------
-ANCHOR_EXPAND = re.compile(rb'expanded:"[0-9.]+rem"')
+# ---- 基础补丁锚点（端口模式保留） ------------------------------------------
+# 1) expand-default: 思考内容容器默认展开
 EXPAND_OLD_VALUE = b'expanded:"8.75rem"'
 EXPAND_NEW_VALUE = b'expanded:"none"   '          # 等长补齐
+# 2) expand-default 的 useState 默认值
 USE_STATE_OLD = b'[_,R]=(0,ev.useState)(!1)'
 USE_STATE_NEW = b'[_,R]=(0,ev.useState)(!0)'
 USE_STATE_LOOSE = b'(0,ev.useState)(!1)'
-
+# 3) keep-reason: reasoning 归入 keep, 不塞进折叠 section
 KEEP_PAT = b'case"reasoning":case"commandExecution"'
 KEEP_NEW = b'/*!keep-reason*/case"commandExecution"'
-
+# 4) reasoning-standalone: reasoning 作为独立块渲染
 STAND_PAT = (b'case"user-input-response":case"user-message":case"browser-card":'
              b'case"worked-for":case"worktree-init":return u(e,"standalone");'
              b'case"reasoning":case"automation-update":')
-
-# 第五项: 让 UI 读 reasoning 的原始 content 而不是 summary。
-# 两者同为 string[]，"summary" 与 "content" 等长, 可等长替换。
-# 这样即使上游不发 reasoning_summary_*（只发 reasoning_text_*），
-# 也不需要本地代理, 直连即可流式显示。
-CONTENT_PAT = b'j[29]!==C.summary?(e=(0,b.W)(C.summary),j[29]=C.summary,j[30]=e)'
-CONTENT_NEW = b'j[29]!==C.content?(e=(0,b.W)(C.content),j[29]=C.content,j[30]=e)' 
 STAND_NEW = (b'case"user-input-response":case"user-message":case"browser-card":'
              b'case"worked-for":case"worktree-init":case"reasoning":return u(e,"standalone");'
              b'case"automation-update":')
 
+# ---- 直连补丁标记与反向锚点（仅用于撤销） ----------------------------------
+# v1.1.0 起直连不再是安装路径。以下常量只服务于 summary 的反向等长替换，
+# 不要在这里新增安装逻辑。
+CONTENT_PAT = b'j[29]!==C.summary?(e=(0,b.W)(C.summary),j[29]=C.summary,j[30]=e)'
+CONTENT_NEW = b'j[29]!==C.content?(e=(0,b.W)(C.content),j[29]=C.content,j[30]=e)'
 
-# 第六项: 让每一段 reasoning 都常驻展开, 内容用原始 content 全文.
-# 1) SISf.P 默认不再自动折叠 (persistedCollapsed 仍可手动折叠)
-# 2) nC 中完成态不再把整段收成一行标题
-# 3) 内容容器 expanded 恒为真
-# 4) 渲染文本改用未经摘要处理的原始 content
-# 全部等长替换, 使用注释补齐长度, 不改变 asar 偏移。
 PERSIST_EDITS = [
     (b'isCollapsed:!i&&(s??!l)', b'isCollapsed:!i&&(s??!1)'),
     (b'L=S?D:T', b'L=D/**/'),
@@ -124,29 +125,6 @@ PERSIST_EDITS = [
 PERSIST_MARK = b'/*!persist-expanded*/'
 PERSIST_RAW_MARK = b'/*!persist-raw*/'
 
-# 第八项 (v1.0.7): 恢复完成态的 Thought 标题头与折叠菜单.
-#  - P 恢复 !S&&!!T: 完成态给 header 挂 externalDisclosure, 可点击展开/折叠
-#  - F 改为 S?!!1:_: 流式恒展开, 完成态跟随用户 toggle (_ 初始 true)
-#  - d 恢复无条件 _U: 让 header 在完成态拿到标题, O=true 才会渲染
-HEADER_P_V106 = b'P=!1&&!!T'
-HEADER_P_NEW = b'P=!S&&!!T'
-HEADER_F_v106 = b'F=!!1/*!persist-expanded*/' + b' ' * 9
-HEADER_F_RAW = b'F=S?!!D&&(null==M||"resumed"===M):_'
-HEADER_F_NEW = b'F=S?!!1:_/*!persist-expanded*/' + b' ' * 5
-HEADER_D_v106 = b'd=S?(0,nb._U)(j.content):null' + b' ' * 27
-HEADER_D_RAW = b'd=S&&D!==j.content.trimStart()?(0,nb._U)(j.content):null'
-HEADER_D_NEW = b'd=(0,nb._U)(j.content)' + b' ' * 34
-for _pair in ((HEADER_F_RAW, HEADER_F_NEW), (HEADER_D_RAW, HEADER_D_NEW),
-              (HEADER_F_v106, HEADER_F_NEW), (HEADER_D_v106, HEADER_D_NEW)):
-    assert len(_pair[0]) == len(_pair[1]), (_pair[0], len(_pair[0]), len(_pair[1]))
-
-# 第七项 (v1.0.6): 解决 "第二段出现后前几段消失 / 回答完成后展开流消失".
-# a) k4 的 role 判定：reasoning 永远归为 keep，不再在回合结束后变成 work/fold，
-#    从而不会被塞进可折叠的 disclosure section.
-# b) 忽略上层传入的 persistedCollapsed（历史 turn 默认折叠），只保留本会话内
-#    用户手动 toggle 的本地状态.
-# c) 流式阶段直接显示原始 content，不再用 k2 剥掉开头标题；否则新一段开始时
-#    旧段可能因为只剩标题而被剥成空串.
 ROLE_KEEP_OLD = (
     b'function(e,t,n){var a;if("standalone"===e.kind){let t=e.item.item;'
     b'if("worked-for"===t.type)return null;let a=p(t);if(null!=a)return a;'
@@ -161,11 +139,39 @@ COLLAPSE_OLD = b'ex=U??er;'
 COLLAPSE_NEW = b'ex=er;   '
 RAW_STREAM_OLD = b'r=S?"":(0,nb.k2)(j.content)'
 RAW_STREAM_NEW = b'r=S?"":j.content/*raw*/    '
-V106_MARK = b'/*raw*/'
 
+HEADER_P_V106 = b'P=!1&&!!T'
+HEADER_P_NEW = b'P=!S&&!!T'
+HEADER_F_RAW = b'F=S?!!D&&(null==M||"resumed"===M):_'
+HEADER_F_NEW = b'F=S?!!1:_/*!persist-expanded*/' + b' ' * 5
+HEADER_D_RAW = b'd=S&&D!==j.content.trimStart()?(0,nb._U)(j.content):null'
+HEADER_D_NEW = b'd=(0,nb._U)(j.content)' + b' ' * 34
 
-class Fail(Exception):
-    pass
+# (已打上的直连形态, 原始形态)
+REVERT_PAIRS = [
+    ("reasoning-content", [(CONTENT_NEW, CONTENT_PAT)]),
+    ("reasoning-persist", [(new, old) for old, new in PERSIST_EDITS]),
+    ("reasoning-persist-v2", [(ROLE_KEEP_NEW, ROLE_KEEP_OLD),
+                              (COLLAPSE_NEW, COLLAPSE_OLD),
+                              (RAW_STREAM_NEW, RAW_STREAM_OLD)]),
+    ("reasoning-header-toggle", [(HEADER_F_NEW, HEADER_F_RAW),
+                                 (HEADER_D_NEW, HEADER_D_RAW),
+                                 (HEADER_P_NEW, HEADER_P_V106)]),
+]
+
+# 撤销完成后应当消失的所有标记
+DIRECT_MARKS = (CONTENT_NEW, PERSIST_RAW_MARK, ROLE_KEEP_NEW,
+                COLLAPSE_NEW, RAW_STREAM_NEW,
+                HEADER_F_NEW, HEADER_D_NEW, HEADER_P_NEW)
+
+for _old, _new in PERSIST_EDITS + [(CONTENT_PAT, CONTENT_NEW),
+                                   (ROLE_KEEP_OLD, ROLE_KEEP_NEW),
+                                   (COLLAPSE_OLD, COLLAPSE_NEW),
+                                   (RAW_STREAM_OLD, RAW_STREAM_NEW),
+                                   (HEADER_F_RAW, HEADER_F_NEW),
+                                   (HEADER_D_RAW, HEADER_D_NEW),
+                                   (HEADER_P_V106, HEADER_P_NEW)]:
+    assert len(_old) == len(_new), (_old, len(_old), len(_new))
 
 
 # ---------------------------------------------------------------- asar helpers
@@ -197,7 +203,6 @@ def file_table(header):
 
 
 def find_owner(table, data_off, pos):
-    """返回包含绝对偏移 pos 的文件路径。"""
     for p, off, size in table:
         if data_off + off <= pos < data_off + off + size:
             return p
@@ -214,17 +219,10 @@ def read_meta_version(asar=None):
         return None
 
 
-def sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-# ---------------------------------------------------------------- patch logic
+# ---------------------------------------------------------------- base patches
 def plan_expand(data, table, data_off):
-    if b'expanded:"none"' in data and b"useState(!0)" in data:
+    """expand-default: 容器默认展开。"""
+    if EXPAND_NEW_VALUE in data and USE_STATE_NEW in data:
         return None, "already"
     if EXPAND_OLD_VALUE not in data:
         raise Fail('未找到锚点 expanded:"8.75rem"')
@@ -251,6 +249,7 @@ def plan_expand(data, table, data_off):
 
 
 def plan_keep(data, table, data_off):
+    """keep-reason: reasoning 留在 keep 组。"""
     if KEEP_NEW in data:
         return None, "already"
     n = data.count(KEEP_PAT)
@@ -260,6 +259,7 @@ def plan_keep(data, table, data_off):
 
 
 def plan_standalone(data, table, data_off):
+    """reasoning-standalone: reasoning 独立渲染。"""
     if STAND_NEW in data:
         return None, "already"
     n = data.count(STAND_PAT)
@@ -268,104 +268,55 @@ def plan_standalone(data, table, data_off):
     return [(data.find(STAND_PAT), STAND_NEW)], "ok"
 
 
-def plan_persist(data, table, data_off):
-    edits = []
-    for old, new in PERSIST_EDITS:
-        if new in data:
-            continue
-        n = data.count(old)
-        if n != 1:
-            raise Fail(f"persist 锚点 {old[:40]!r} 命中 {n} 处")
-        if len(old) != len(new):
-            raise Fail(f"persist 锚点长度不一致: {old[:30]!r}")
-        edits.append((data.find(old), new))
-    if not edits:
-        return None, "already"
-    return edits, "ok"
+BASE_PATCHES = (("expand-default", plan_expand),
+                ("keep-reason", plan_keep),
+                ("reasoning-standalone", plan_standalone))
 
 
-def plan_header(data, table, data_off):
-    if HEADER_F_NEW in data and HEADER_D_NEW in data and HEADER_P_NEW in data:
-        return None, "already"
-    edits = []
-    for olds, label in (((HEADER_F_v106, HEADER_F_RAW), "F"),
-                        ((HEADER_D_v106, HEADER_D_RAW), "D")):
-        for old in olds:
-            if old in data:
-                n = data.count(old)
-                if n != 1:
-                    raise Fail(f"header 补丁 {label} 锚点命中 {n} 处")
-                edits.append((data.find(old), HEADER_F_NEW if label == "F" else HEADER_D_NEW))
-                break
-        else:
-            raise Fail(f"header 补丁未找到 {label} 锚点 (v1.0.6 或原始形态)")
-    if HEADER_P_V106 in data:
-        n = data.count(HEADER_P_V106)
-        if n != 1:
-            raise Fail(f"header 补丁 P 锚点命中 {n} 处")
-        edits.append((data.find(HEADER_P_V106), HEADER_P_NEW))
-    return edits, "ok"
-
-
-def plan_v106(data, table, data_off):
-    if (ROLE_KEEP_NEW in data and COLLAPSE_NEW in data
-            and RAW_STREAM_NEW in data):
-        return None, "already"
-    if V106_MARK in data or ROLE_KEEP_NEW in data or COLLAPSE_NEW in data:
-        raise Fail("v1.0.6 补丁只打了一部分, 请先 rollback")
-    edits = []
-    for old, new in ((ROLE_KEEP_OLD, ROLE_KEEP_NEW),
-                     (COLLAPSE_OLD, COLLAPSE_NEW),
-                     (RAW_STREAM_OLD, RAW_STREAM_NEW)):
-        n = data.count(old)
-        if n != 1:
-            raise Fail(f"v1.0.6 锚点 {old[:40]!r} 命中 {n} 处")
-        if len(old) != len(new):
-            raise Fail(f"v1.0.6 锚点长度不一致: {old[:30]!r}")
-        edits.append((data.find(old), new))
-    return edits, "ok"
-
-
-def plan_content(data, table, data_off):
-    if CONTENT_NEW in data:
-        return None, "already"
-    n = data.count(CONTENT_PAT)
-    if n != 1:
-        raise Fail(f"reasoning-content 锚点命中 {n} 处")
-    return [(data.find(CONTENT_PAT), CONTENT_NEW)], "ok"
-
-
-def apply(args):
+# ---------------------------------------------------------------- apply / revert
+def cmd_summary(args):
+    """幂等：撤销直连补丁 + 确保基础补丁在位。"""
     if not os.access(os.path.dirname(args.asar) or ".", os.W_OK):
         print(f"[!] 没有写入权限: {os.path.dirname(args.asar)}")
-        print("    请用: sudo python3 " + os.path.abspath(__file__) + " install")
+        print("    请用: sudo python3 " + os.path.abspath(__file__) + " summary")
         return 1
+
     asar = args.asar
     data = open(asar, "rb").read()
     header, data_off = read_asar_header(asar)
     table = file_table(header)
 
     plans, report = [], {}
-    for name, fn in (("expand", plan_expand), ("keep", plan_keep),
-                     ("standalone", plan_standalone),
-                     ("reasoning-content", plan_content),
-                     ("persist", plan_persist),
-                     ("reasoning-persist-v2", plan_v106),
-                     ("reasoning-header-toggle", plan_header)):
-        edits, status = fn(data, table, data_off)
+
+    # 1) 撤销 4 项直连专用补丁
+    for name, pairs in REVERT_PAIRS:
+        touched = False
+        for on, off in pairs:
+            if on not in data:
+                continue
+            n = data.count(on)
+            if n != 1:
+                raise Fail(f"{name} 反向锚点命中 {n} 处")
+            plans.append((data.find(on), off))
+            touched = True
+        report[name] = "reverted" if touched else "absent"
+
+    # 2) 确保 3 项基础补丁在位（升级后可能缺失）
+    for name, fn in BASE_PATCHES:
+        try:
+            edits, status = fn(data, table, data_off)
+        except Fail as e:
+            raise Fail(f"{name}: {e}")
         report[name] = status
         if edits:
             plans.extend(edits)
 
     if not plans:
-        print("[skip] 八项补丁均已存在, 无需改动")
+        print("[skip] 已是端口模式 (4 项已撤销, 3 项基础补丁在位)")
         return 0
 
     # 等长 + 不重叠校验
-    spans = []
-    for pos, rep in plans:
-        spans.append((pos, pos + len(rep)))
-    spans.sort()
+    spans = sorted((pos, pos + len(rep)) for pos, rep in plans)
     for (a1, b1), (a2, b2) in zip(spans, spans[1:]):
         if b1 > a2:
             raise Fail("补丁区间重叠, 拒绝写入")
@@ -387,21 +338,14 @@ def apply(args):
     # 写回校验
     chk = open(asar, "rb").read()
     ok = (len(chk) == len(data)
+          and not any(mark in chk for mark in DIRECT_MARKS)
           and b"/*!keep-reason*/" in chk
           and STAND_NEW in chk
-          and CONTENT_NEW in chk
-          and PERSIST_MARK in chk
-          and PERSIST_RAW_MARK in chk
-          and ROLE_KEEP_NEW in chk
-          and COLLAPSE_NEW in chk
-          and RAW_STREAM_NEW in chk
-          and HEADER_F_NEW in chk
-          and HEADER_D_NEW in chk
-          and HEADER_P_NEW in chk
-          and b'expanded:"none"' in chk)
+          and EXPAND_NEW_VALUE in chk
+          and USE_STATE_NEW in chk)
     if not ok:
         shutil.copy2(bak, asar)
-        print("[error] 校验失败, 已自动回滚。")
+        print("[error] 校验失败, 已自动恢复备份")
         return 1
 
     try:
@@ -410,11 +354,11 @@ def apply(args):
         pass
     state = {
         "app_version": ver,
+        "mode": "summary",
         "patched_at": ts,
         "asar": asar,
         "sha256": hashlib.sha256(chk).hexdigest(),
-        "patches": {k: ("applied" if v.startswith("ok") else v)
-                    for k, v in report.items()},
+        "patches": report,
     }
     try:
         with open(STATE_FILE, "w", encoding="utf-8") as f:
@@ -422,7 +366,7 @@ def apply(args):
     except OSError as e:
         print(f"[warn] 状态文件写入失败: {e}")
 
-    # 清理旧备份
+    # 备份轮转, 只留最近 N 份
     baks = sorted(
         (p for p in os.listdir(BACKUP_DIR) if p.endswith(".bak")),
         key=lambda p: os.path.getmtime(os.path.join(BACKUP_DIR, p)),
@@ -433,7 +377,7 @@ def apply(args):
     print("[result]")
     for k, v in report.items():
         print(f"  {k:<26} {v}")
-    print("[ok] 补丁已写入。请完全退出 Codex 再打开。")
+    print("[ok] 端口模式就绪。请完全退出 Codex 再打开。")
     return 0
 
 
@@ -442,38 +386,51 @@ def verify(args):
     rc = 0
     rows = []
 
-    def mark(name, ok, detail=""):
+    try:
+        state = json.load(open(STATE_FILE, encoding="utf-8"))
+    except Exception:
+        state = {}
+    summary_mode = state.get("mode") == "summary"
+
+    def mark(name, ok, detail="", off_ok=False):
         nonlocal rc
+        if off_ok:
+            rows.append((name, "OFF", detail))
+            return
         rows.append((name, "OK" if ok else "MISS", detail))
         if not ok:
             rc = 2
 
     data = open(asar, "rb").read()
-    mark("expand-default", b'expanded:"none"' in data and b"useState(!0)" in data)
+    mark("expand-default",
+         EXPAND_NEW_VALUE in data and USE_STATE_NEW in data)
     mark("keep-reason", b"/*!keep-reason*/" in data)
     mark("reasoning-standalone", STAND_NEW in data)
-    mark("reasoning-content", CONTENT_NEW in data)
-    mark("reasoning-persist",
-         PERSIST_MARK in data and PERSIST_RAW_MARK in data)
-    mark("reasoning-persist-v2",
-         ROLE_KEEP_NEW in data and COLLAPSE_NEW in data and RAW_STREAM_NEW in data)
-    mark("reasoning-header-toggle",
-         HEADER_F_NEW in data and HEADER_D_NEW in data and HEADER_P_NEW in data)
 
-    try:
-        state = json.load(open(STATE_FILE, encoding="utf-8"))
-    except Exception:
-        state = {}
+    content_on = CONTENT_NEW in data
+    persist_on = PERSIST_RAW_MARK in data and b"isCollapsed:!i&&(s??!1)" in data
+    v2_on = (ROLE_KEEP_NEW in data and COLLAPSE_NEW in data
+             and RAW_STREAM_NEW in data)
+    header_on = (HEADER_F_NEW in data and HEADER_D_NEW in data
+                 and HEADER_P_NEW in data)
+    mark("reasoning-content", content_on, "直连补丁, 应撤销",
+         off_ok=summary_mode and not content_on)
+    mark("reasoning-persist", persist_on, "直连补丁, 应撤销",
+         off_ok=summary_mode and not persist_on)
+    mark("reasoning-persist-v2", v2_on, "直连补丁, 应撤销",
+         off_ok=summary_mode and not v2_on)
+    mark("reasoning-header-toggle", header_on, "直连补丁, 应撤销",
+         off_ok=summary_mode and not header_on)
+
     cur_ver = read_meta_version(asar)
     if not state.get("app_version"):
-        # 首次使用/旧版脚本打的补丁：没有基线，改为由哈希兜底
         rows.append(("version", "N/A", f"no state, now={cur_ver}"))
     else:
         same = state.get("app_version") == cur_ver
         mark("version", same, f"state={state.get('app_version')} now={cur_ver}")
         if not same:
             print(f"[!] Codex 版本已变化 ({state.get('app_version')} -> {cur_ver}), "
-                  "请重新运行 install")
+                  "请重新运行 summary")
 
     try:
         with open(os.path.expanduser("~/.codex/config.toml"), encoding="utf-8") as f:
@@ -488,12 +445,8 @@ def verify(args):
     s.settimeout(0.5)
     port_ok = s.connect_ex(("127.0.0.1", 8787)) == 0
     s.close()
-    if "8787" in cfg:
-        mark("proxy-8787", port_ok)
-    elif port_ok:
-        rows.append(("proxy-8787", "N/A", "direct mode, port idle"))
-    else:
-        rows.append(("proxy-8787", "N/A", "direct mode"))
+    mark("proxy-8787", "8787" in cfg and port_ok,
+         "" if port_ok else "bridge 未启动")
 
     width = max(len(r[0]) for r in rows)
     for name, st, detail in rows:
@@ -531,11 +484,11 @@ def diagnose(args):
     print(f"asar: {args.asar}")
     print(f"version: {read_meta_version(args.asar)}")
     print(f"size: {len(data)}  data_offset: {data_off}  files: {len(table)}")
+    print("原始锚点 (count=0 且 verify 为 OK, 说明补丁已生效):")
     for label, needle in (("expanded", EXPAND_OLD_VALUE),
                           ("useState", USE_STATE_OLD),
                           ("keep", KEEP_PAT),
-                          ("standalone", STAND_PAT),
-                          ("content", CONTENT_PAT)):
+                          ("standalone", STAND_PAT)):
         n = data.count(needle)
         print(f"  {label:<10} count={n}")
         if n == 1:
@@ -546,14 +499,14 @@ def diagnose(args):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["install", "verify", "rollback", "diagnose"])
+    ap.add_argument("cmd", choices=["summary", "verify", "rollback", "diagnose"])
     ap.add_argument("--asar", default=None)
     ap.add_argument("--file", help="rollback 指定备份文件")
     args = ap.parse_args()
     try:
         if not args.asar:
             args.asar = detect_asar()
-        return {"install": apply, "verify": verify,
+        return {"summary": cmd_summary, "verify": verify,
                 "rollback": rollback, "diagnose": diagnose}[args.cmd](args)
     except Fail as e:
         print(f"[abort] {e}")

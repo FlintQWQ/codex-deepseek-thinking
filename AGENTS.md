@@ -29,7 +29,9 @@
 plugin/.codex-plugin/plugin.json      # 版本号唯一来源
 plugin/skills/deepseek-thinking/      # SKILL.md + scripts/
 bridge/                               # Node 代理, 无第三方依赖
+bridge/launch-codex.sh.in             # 启动器模板 (随 Codex 启停)
 scripts/bootstrap.py                  # 跨平台安装入口
+scripts/install-launcher.sh           # 安装生命周期托管 (Linux)
 scripts/build.sh                      # 打包
 dist/                                 # 产物, 已提交以便直接下载
 ```
@@ -42,15 +44,16 @@ dist/                                 # 产物, 已提交以便直接下载
    CODEX_WEBVIEW_ASAR=/path/to/orig.asar \
      python3 plugin/skills/deepseek-thinking/scripts/patch_engine.py diagnose
    ```
-   每个锚点 `count` 都应为 1（当前 8 项补丁，diagnose 覆盖 5 组主锚点，其余为等长标记校验）。
-3. 在副本上跑 `install`，再和已生效的 asar 比对 SHA-256：
+   每个锚点 `count` 都应为 1（diagnose 只覆盖 3 项基础补丁的原始锚点；
+   已打补丁的 asar 上 count=0 是正常的）。
+3. 在副本上跑 `summary`，再和已生效的 asar 比对 SHA-256：
    ```bash
    cp orig.asar /tmp/t.asar
    CODEX_THINKING_STATE=/tmp/st CODEX_THINKING_BACKUP=/tmp/bk \
-     python3 plugin/skills/deepseek-thinking/scripts/patch_engine.py install --asar /tmp/t.asar
+     python3 plugin/skills/deepseek-thinking/scripts/patch_engine.py summary --asar /tmp/t.asar
    sha256sum /tmp/t.asar /usr/lib/chatgpt/resources/webview.asar
    ```
-4. 全量回归：`verify` 八项、幂等（连续跑两次）、回滚可用。
+4. 全量回归：`verify` + 幂等（连续跑两次 `summary`）、回滚可用。
 
 ## 版本与发布
 

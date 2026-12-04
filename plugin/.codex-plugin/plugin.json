@@ -1,6 +1,6 @@
 {
   "name": "deepseek-thinking",
-  "version": "1.0.7",
+  "version": "1.1.0",
   "description": "Keep and expand DeepSeek raw reasoning inside the Codex desktop conversation stream.",
   "author": {
     "name": "local"
@@ -17,7 +17,7 @@
   "interface": {
     "displayName": "DeepSeek Thinking",
     "shortDescription": "Show DeepSeek raw reasoning in chat",
-    "longDescription": "Patches the Codex desktop webview so DeepSeek raw reasoning renders as a persistent, expanded Thought block inside the conversation stream; every reasoning segment stays visible instead of being collapsed or replaced. Works with a direct upstream connection (no local proxy or open port). Idempotent installer with backup, verification and rollback.",
+    "longDescription": "Shows DeepSeek/Qwen raw reasoning as persistent, collapsible Thought blocks inside the Codex desktop conversation stream. Ships a local reasoning bridge that mirrors reasoning_text events as native summary events, plus a launcher that ties the bridge to the Codex process lifetime. Idempotent installer with backup, verification and rollback.",
     "developerName": "local",
     "category": "Developer Tools",
     "capabilities": [

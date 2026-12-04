@@ -9,25 +9,27 @@ DeepSeek 网关）只发 `response.reasoning_text.delta`。这个代理做一件
 
 ## 启动
 
+推荐用启动器，让 bridge 随 Codex 启停（从仓库根目录执行）：
+
+```bash
+bash scripts/install-launcher.sh
+# 或指定上游
+UPSTREAM_BASE=https://your-upstream.example.com bash scripts/install-launcher.sh
+```
+
+手动前台启动（调试用）：
+
 ```bash
 UPSTREAM_BASE=https://your-upstream.example.com PORT=8787 node server.mjs
 ```
+
+> UI 补丁请用 `patch_engine.py summary`。旧版的直连模式 `install` 已在 v1.1.0
+> 移除，`summary` 会顺带撤销残留的 4 项直连补丁。
 
 要求上游：
 
 - 使用 **Responses API**（`/v1/responses` 风格）；
 - 思考内容以 `response.reasoning_text.delta` 事件流式返回。
-
-## 常驻（systemd 用户服务）
-
-```bash
-mkdir -p ~/.local/share/codex-thinking
-cp -r bridge ~/.local/share/codex-thinking/
-cp bridge/codex-thinking-bridge.service ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now codex-thinking-bridge
-journalctl --user -u codex-thinking-bridge -f
-```
 
 ## 验证
 

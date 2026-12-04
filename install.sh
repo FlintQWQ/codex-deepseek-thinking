@@ -35,9 +35,10 @@ python3 "$PY" diagnose 2>&1 | head -3 || true
 
 say ""
 say "=============================================================="
-say " 还剩最后一步: 给 Codex 的 webview 打补丁 (需要 sudo)"
+say " 还剩两步: 给 webview 打补丁 (需要 sudo) + 让 bridge 随 Codex 启停"
 say ""
-say "   sudo python3 \"$PY\" install"
+say "   sudo python3 \"$PY\" summary"
+say "   bash \"$HERE/scripts/install-launcher.sh\""
 say ""
-say " 装完完全退出 Codex 再打开, 新开一轮对话即可看到 Thought 块。"
+say " 装完完全退出 Codex, 从菜单重新打开, 新开一轮对话即可看到 Thought 块。"
 say "=============================================================="

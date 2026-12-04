@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# 由 scripts/install-launcher.sh 生成; 模板见仓库 bridge/launch-codex.sh.in
+# 作用: 确保 8787 bridge 在跑, 并让 bridge 与 Codex 同生共死。
+set -u
+DIR="@DIR@"
+BRIDGE="$DIR/bridge/server.mjs"
+LOG="$DIR/bridge.log"
+UPSTREAM="@UPSTREAM@"
+PORT=@PORT@
+NODE="@NODE@"
+CODEX_BIN="@CODEX_BIN@"
+
+is_up() { (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; }
+
+ensure() {
+  if is_up; then
+    echo "[launcher] $(date '+%F %T') port $PORT already up, reuse" >>"$LOG"
+    return 0
+  fi
+  UPSTREAM_BASE="$UPSTREAM" PORT="$PORT" nohup "$NODE" "$BRIDGE" >>"$LOG" 2>&1 &
+  local pid=$!
+  local i=0
+  while [ $i -lt 40 ]; do is_up && break; sleep 0.25; i=$((i+1)); done
+  if ! is_up; then
+    echo "[launcher] bridge failed to start, see $LOG" >&2
+    return 1
+  fi
+  echo "[launcher] $(date '+%F %T') bridge pid=$pid started" >>"$LOG"
+  # 守护: 所有 ChatGPT 进程退出后停桥。Codex 内部重启时进程不断, 桥不会被误杀。
+  setsid bash -c 'p=$1; while ps -eo comm= | grep -qx "ChatGPT"; do sleep 2; done; kill "$p" 2>/dev/null; echo "[launcher] $(date "+%F %T") codex gone, bridge $p stopped" >>"$2"' _ "$pid" "$LOG" </dev/null >/dev/null 2>&1 &
+}
+
+case "${1:-}" in
+  --ensure) ensure ;;
+  *)
+    ensure || true
+    exec "$CODEX_BIN" "$@"
+    ;;
+esac
