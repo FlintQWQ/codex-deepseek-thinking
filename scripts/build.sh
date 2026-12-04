@@ -10,9 +10,9 @@ trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$ROOT/dist"
 rm -f "$ROOT/dist/$NAME.tar.gz" "$ROOT/dist/$NAME.zip"
 mkdir -p "$STAGE/$NAME"
-cp -a "$ROOT"/README.md "$ROOT"/README.en.md "$ROOT"/LICENSE \
+cp -a "$ROOT"/README.md "$ROOT"/README.en.md "$ROOT"/LICENSE "$ROOT"/CHANGELOG.md \
       "$ROOT"/install.sh "$ROOT"/install.ps1 "$ROOT"/uninstall.sh \
-      "$ROOT"/plugin "$ROOT"/bridge "$ROOT"/scripts "$STAGE/$NAME/"
+      "$ROOT"/plugin "$ROOT"/bridge "$ROOT"/scripts "$ROOT"/docs "$STAGE/$NAME/"
 find "$STAGE" -name '__pycache__' -prune -exec rm -rf {} + 2>/dev/null || true
 find "$STAGE" -name '*.pyc' -delete 2>/dev/null || true
 

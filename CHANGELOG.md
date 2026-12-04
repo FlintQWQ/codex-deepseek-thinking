@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.3
+
+- 新增 [docs/compatibility.md](docs/compatibility.md)：协议判定公式、六类上游形式对照、
+  模型兼容矩阵、三层渲染原理、5 分钟自测流程、适配器路线图
+- README 增加兼容性摘要表，发布包内含 `docs/`
+
+
 ## v1.0.2
 
 - 新增 Windows 支持（`install.ps1`，实验性）：管理员打补丁、进程占用检测

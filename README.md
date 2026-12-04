@@ -43,8 +43,8 @@
 ### 1. 装插件（不需要 root）
 
 ```bash
-tar xzf deepseek-thinking-1.0.2.tar.gz
-cd deepseek-thinking-1.0.2
+tar xzf deepseek-thinking-1.0.3.tar.gz
+cd deepseek-thinking-1.0.3
 bash install.sh
 ```
 
@@ -89,6 +89,26 @@ bash ~/.codex/local-marketplace/plugins/deepseek-thinking/skills/deepseek-thinki
   config                OK
   proxy-8787            OK
 ```
+
+## 兼容性
+
+**能不能用，不取决于模型名字，而取决于三件事：模型真的输出思考文本 × 中间层能把它变成
+`reasoning` item × UI 补丁生效。** 第三项由本项目解决且与模型无关，变量在前两项。
+完整说明（协议对照、模型矩阵、自测方法）见 [docs/compatibility.md](docs/compatibility.md)。
+
+按上游返回形式判断最快：
+
+| 上游返回 | 能否显示 | 需要什么 |
+|---|---|---|
+| Responses + `reasoning_summary_*` | ✅ 直接可用 | 只改 config 两行 |
+| Responses + `reasoning_text_*` | ✅ 可用 | 本项目 `bridge/` |
+| Chat Completions + `reasoning_content` | ⚠️ 需适配 | chat→responses 转换层（未内置） |
+| Anthropic `thinking` blocks | ⚠️ 需适配 | Anthropic→Responses 转换层（未内置） |
+| Gemini `thought` parts | ⚠️ 需适配 | Gemini→Responses 转换层（未内置） |
+| 只有答案 / 思考被加密 | ❌ 不可用 | 没有原文可显示 |
+
+已验证可用：**DeepSeek V3.x / V4 / R1、Qwen3 / 3.8 / 4** 等经 Responses 兼容网关接入的模型。
+OpenAI o 系 / GPT-5 系只暴露加密 summary，拿不到原文，不属于本项目的目标场景。
 
 ## Codex 升级之后
 
@@ -171,6 +191,7 @@ python "$env:USERPROFILE\.codex\local-marketplace\plugins\deepseek-thinking\skil
 │   └── skills/deepseek-thinking/
 │       ├── SKILL.md
 │       └── scripts/patch_engine.py
+├── docs/compatibility.md       # 兼容性说明（协议 / 模型矩阵 / 自测）
 ├── bridge/                     # 可选的 SSE 改写代理
 │   ├── server.mjs
 │   ├── config.example.toml
@@ -178,7 +199,7 @@ python "$env:USERPROFILE\.codex\local-marketplace\plugins\deepseek-thinking\skil
 └── scripts/merge_marketplace.py
 ```
 
-## 兼容性
+## Codex 版本兼容性
 
 | Codex 版本 | 平台 | 状态 |
 |---|---|---|
