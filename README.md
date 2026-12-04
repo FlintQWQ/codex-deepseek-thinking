@@ -22,7 +22,7 @@
 
 | 层 | 做什么 | 是否需要 |
 |---|---|---|
-| 界面层 `webview` 补丁（6 处） | reasoning 独立渲染、**直接读原始 `content`**、默认展开、完成后保留 | 必需 |
+| 界面层 `webview` 补丁（7 项） | reasoning 独立渲染、**直接读原始 `content`**、默认展开、完成后保留 | 必需 |
 | 配置层 `config.toml` | `show_raw_agent_reasoning = true`，让 Codex 保存原始思考 | 必需 |
 | 数据层 `reasoning-bridge` | 把 `reasoning_text.*` 复制成 `reasoning_summary_*` | **可选**，仅作兼容后备 |
 
@@ -32,6 +32,11 @@
 
 **v1.0.5** 增加 `reasoning-persist` 补丁：每一段思考都作为独立区块常驻展开，
 不再在新的一段开始时把上一段收成一行标题；活动组也不再随最终回答自动折叠。
+
+**v1.0.6** 增加 `reasoning-persist-v2`：reasoning 在回合结束后始终归为 `keep`，
+不会被塞进可折叠的 disclosure 区；同时忽略历史 turn 的默认折叠状态，并让流式阶段
+直接显示原始 `content`。这修复了“第二/第三段出现后前几段消失”和“回答完成后
+展开的思考流消失”。
 
 ## 前提
 
@@ -46,8 +51,8 @@
 ### 1. 装插件（不需要 root）
 
 ```bash
-tar xzf deepseek-thinking-1.0.5.tar.gz
-cd deepseek-thinking-1.0.5
+tar xzf deepseek-thinking-1.0.6.tar.gz
+cd deepseek-thinking-1.0.6
 bash install.sh
 ```
 
@@ -61,7 +66,7 @@ sudo python3 ~/.codex/local-marketplace/plugins/deepseek-thinking/skills/deepsee
 ```
 
 写入前自动备份到 `/var/backups/codex-thinking/`，写完自校验，失败自动回滚。
-六项补丁都是**等长字节替换**，不改变 asar 内部偏移。
+七项补丁都是**等长字节替换**，不改变 asar 内部偏移。
 
 ### 3. 配置（直连，推荐）
 
@@ -185,8 +190,8 @@ python "$env:USERPROFILE\.codex\local-marketplace\plugins\deepseek-thinking\skil
 `keep-reason` 或 `reasoning-standalone` 没打上，跑 `verify.sh` 看哪项 MISS。
 
 **新起一段思考，上一段就变成一行 / 消失？**
-`reasoning-persist` 没打上。它是 v1.0.5 新增的第六项补丁，
-`verify.sh` 里对应 `reasoning-persist` 一行。
+`reasoning-persist` / `reasoning-persist-v2` 没打上。v1.0.6 的第七项补丁专门修复
+“完成后的折叠”和“多段互相刷新”，`verify.sh` 里对应 `reasoning-persist-v2` 一行。
 
 **完全看不到思考块？**
 按顺序查：`verify.sh` 前四项是否 OK → `config.toml` 两行是否在 →

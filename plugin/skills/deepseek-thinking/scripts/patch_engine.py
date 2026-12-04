@@ -129,6 +129,29 @@ PERSIST_EDITS = [
 PERSIST_MARK = b'/*!persist-expanded*/'
 PERSIST_RAW_MARK = b'/*!persist-raw*/'
 
+# 第七项 (v1.0.6): 解决 "第二段出现后前几段消失 / 回答完成后展开流消失".
+# a) k4 的 role 判定：reasoning 永远归为 keep，不再在回合结束后变成 work/fold，
+#    从而不会被塞进可折叠的 disclosure section.
+# b) 忽略上层传入的 persistedCollapsed（历史 turn 默认折叠），只保留本会话内
+#    用户手动 toggle 的本地状态.
+# c) 流式阶段直接显示原始 content，不再用 k2 剥掉开头标题；否则新一段开始时
+#    旧段可能因为只剩标题而被剥成空串.
+ROLE_KEEP_OLD = (
+    b'function(e,t,n){var a;if("standalone"===e.kind){let t=e.item.item;'
+    b'if("worked-for"===t.type)return null;let a=p(t);if(null!=a)return a;'
+    b'if(h(t,n))return"keep"}return(a=t,n.isTurnInProgress&&a)?"keep":"work"}'
+)
+ROLE_KEEP_NEW = (
+    b'function(e,t,n){if("standalone"===e.kind){let t=e.item.item;'
+    b'if("worked-for"==t.type)return null;let a=p(t);if(a)return a;'
+    b'if(h(t,n)||"reasoning"==t.type)return"keep"}return n.isTurnInProgress?"keep":"work"}'
+)
+COLLAPSE_OLD = b'ex=U??er;'
+COLLAPSE_NEW = b'ex=er;   '
+RAW_STREAM_OLD = b'r=S?"":(0,nb.k2)(j.content)'
+RAW_STREAM_NEW = b'r=S?"":j.content/*raw*/    '
+V106_MARK = b'/*raw*/'
+
 
 class Fail(Exception):
     pass
@@ -250,6 +273,25 @@ def plan_persist(data, table, data_off):
     return edits, "ok"
 
 
+def plan_v106(data, table, data_off):
+    if (ROLE_KEEP_NEW in data and COLLAPSE_NEW in data
+            and RAW_STREAM_NEW in data):
+        return None, "already"
+    if V106_MARK in data or ROLE_KEEP_NEW in data or COLLAPSE_NEW in data:
+        raise Fail("v1.0.6 补丁只打了一部分, 请先 rollback")
+    edits = []
+    for old, new in ((ROLE_KEEP_OLD, ROLE_KEEP_NEW),
+                     (COLLAPSE_OLD, COLLAPSE_NEW),
+                     (RAW_STREAM_OLD, RAW_STREAM_NEW)):
+        n = data.count(old)
+        if n != 1:
+            raise Fail(f"v1.0.6 锚点 {old[:40]!r} 命中 {n} 处")
+        if len(old) != len(new):
+            raise Fail(f"v1.0.6 锚点长度不一致: {old[:30]!r}")
+        edits.append((data.find(old), new))
+    return edits, "ok"
+
+
 def plan_content(data, table, data_off):
     if CONTENT_NEW in data:
         return None, "already"
@@ -273,14 +315,15 @@ def apply(args):
     for name, fn in (("expand", plan_expand), ("keep", plan_keep),
                      ("standalone", plan_standalone),
                      ("reasoning-content", plan_content),
-                     ("persist", plan_persist)):
+                     ("persist", plan_persist),
+                     ("reasoning-persist-v2", plan_v106)):
         edits, status = fn(data, table, data_off)
         report[name] = status
         if edits:
             plans.extend(edits)
 
     if not plans:
-        print("[skip] 六项补丁均已存在, 无需改动")
+        print("[skip] 七项补丁均已存在, 无需改动")
         return 0
 
     # 等长 + 不重叠校验
@@ -314,6 +357,9 @@ def apply(args):
           and CONTENT_NEW in chk
           and PERSIST_MARK in chk
           and PERSIST_RAW_MARK in chk
+          and ROLE_KEEP_NEW in chk
+          and COLLAPSE_NEW in chk
+          and RAW_STREAM_NEW in chk
           and b'expanded:"none"' in chk)
     if not ok:
         shutil.copy2(bak, asar)
@@ -348,7 +394,7 @@ def apply(args):
 
     print("[result]")
     for k, v in report.items():
-        print(f"  {k:<12} {v}")
+        print(f"  {k:<20} {v}")
     print("[ok] 补丁已写入。请完全退出 Codex 再打开。")
     return 0
 
@@ -371,6 +417,8 @@ def verify(args):
     mark("reasoning-content", CONTENT_NEW in data)
     mark("reasoning-persist",
          PERSIST_MARK in data and PERSIST_RAW_MARK in data)
+    mark("reasoning-persist-v2",
+         ROLE_KEEP_NEW in data and COLLAPSE_NEW in data and RAW_STREAM_NEW in data)
 
     try:
         state = json.load(open(STATE_FILE, encoding="utf-8"))

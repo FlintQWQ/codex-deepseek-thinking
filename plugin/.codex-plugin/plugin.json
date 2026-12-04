@@ -1,6 +1,6 @@
 {
   "name": "deepseek-thinking",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Keep and expand DeepSeek raw reasoning inside the Codex desktop conversation stream.",
   "author": {
     "name": "local"

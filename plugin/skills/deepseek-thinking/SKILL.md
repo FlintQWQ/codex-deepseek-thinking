@@ -5,11 +5,15 @@ description: 检查、重打或回滚 Codex 桌面端"DeepSeek 思考流常驻�
 
 # DeepSeek Thinking 补丁维护
 
-这个 skill 维护的是 `webview.asar` 里的 6 处等长补丁，让 DeepSeek 的原始 reasoning
+这个 skill 维护的是 `webview.asar` 里的 7 项等长补丁，让 DeepSeek 的原始 reasoning
 以独立、默认展开、完成后不消失的 Thought 块渲染在对话流里。
 
-从 v1.0.5 起多了一项 `reasoning-persist`：同一轮里每段思考都各自常驻展开，
+v1.0.5 的 `reasoning-persist`：同一轮里每段思考都各自常驻展开，
 新的一段开始时不会把上一段收成一行标题，活动组也不再随最终回答自动折叠。
+
+v1.0.6 又加了 `reasoning-persist-v2`：reasoning 在回合结束后仍归为 `keep`，
+不会进入可折叠的 disclosure 区；忽略历史 turn 的默认折叠；流式阶段直接显示原始
+`content`。专门修复“多段思考只剩最后一段”和“回答完成后展开流消失”。
 
 ## 判断当前状态
 
@@ -19,7 +23,7 @@ bash <skill>/scripts/verify.sh
 
 - 全部 `OK`（或 `proxy-8787` 显示 `N/A direct mode`）→ 直接告诉用户补丁在，不要做别的。
 - `expand-default` / `keep-reason` / `reasoning-standalone` / `reasoning-content` /
-  `reasoning-persist` 任一 `MISS`
+  `reasoning-persist` / `reasoning-persist-v2` 任一 `MISS`
   → 补丁丢失，通常是 Codex 升级导致，进入"重打"。
 - `proxy-8787` MISS 且 `config.toml` 里写了 `8787` → 确认 `reasoning-bridge/server.mjs` 进程；
   直连模式显示 `N/A` 属正常。

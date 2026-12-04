@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.6
+
+- 新增第七个补丁 `reasoning-persist-v2`
+  - reasoning 回合结束后始终归为 `keep`，不再退化成 `work` 被折叠
+  - 不再进入可折叠的 disclosure 活动区
+  - 忽略历史 turn 传入的默认折叠状态，只保留用户手动 toggle
+  - 流式阶段直接显示原始 `content`，不再先经标题剥离
+  - 修复“第二/第三段思考出现后前几段消失”和“回答完成后思考流消失”
+- `verify` 增加 `reasoning-persist-v2` 检查项
+
+
 ## v1.0.5
 
 - 新增第六个补丁 `reasoning-persist`：每段思考各自常驻展开，修复"新起一段就把上一段
