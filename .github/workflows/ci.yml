@@ -1,0 +1,36 @@
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python syntax
+        run: |
+          python -m py_compile \
+            plugin/skills/deepseek-thinking/scripts/patch_engine.py \
+            scripts/bootstrap.py \
+            scripts/merge_marketplace.py \
+            scripts/register_marketplace.py
+      - name: Shell syntax
+        run: |
+          bash -n install.sh uninstall.sh
+          bash -n plugin/skills/deepseek-thinking/scripts/*.sh
+      - name: Plugin manifest
+        run: |
+          python - <<'PY'
+          import json
+          j = json.load(open("plugin/.codex-plugin/plugin.json"))
+          assert j["name"] == "deepseek-thinking"
+          assert j["skills"] == "./skills/"
+          print("version", j["version"])
+          PY
+      - name: No private data
+        run: |
+          ! grep -rIn --exclude-dir=.git -E 'sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}' .
