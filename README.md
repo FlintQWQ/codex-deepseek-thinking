@@ -36,7 +36,8 @@
 - 你的模型上游满足以下之一：
   - 直接返回 `response.reasoning_summary_*` 事件；或
   - 返回 `response.reasoning_text_*` 事件，此时配合 `bridge/` 使用。
-- 仅对**会输出思考流**的模型有效（DeepSeek 系、部分兼容网关）。官方 GPT 模型不适用。
+- 仅对**会输出思考原文**的模型有效：DeepSeek、Qwen（thinking 模式）等经 Responses 兼容网关接入的模型已验证；
+  Chat Completions 端点需要额外适配器。OpenAI o 系 / GPT-5 系只给加密摘要，不适用。
 
 ## 安装
 
