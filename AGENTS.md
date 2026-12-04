@@ -42,7 +42,7 @@ dist/                                 # 产物, 已提交以便直接下载
    CODEX_WEBVIEW_ASAR=/path/to/orig.asar \
      python3 plugin/skills/deepseek-thinking/scripts/patch_engine.py diagnose
    ```
-   每个锚点 `count` 都应为 1（当前 7 项补丁用到 5 组主锚点，其余为等长标记校验）。
+   每个锚点 `count` 都应为 1（当前 8 项补丁，diagnose 覆盖 5 组主锚点，其余为等长标记校验）。
 3. 在副本上跑 `install`，再和已生效的 asar 比对 SHA-256：
    ```bash
    cp orig.asar /tmp/t.asar
@@ -50,7 +50,7 @@ dist/                                 # 产物, 已提交以便直接下载
      python3 plugin/skills/deepseek-thinking/scripts/patch_engine.py install --asar /tmp/t.asar
    sha256sum /tmp/t.asar /usr/lib/chatgpt/resources/webview.asar
    ```
-4. 全量回归：`verify` 七项、幂等（连续跑两次）、回滚可用。
+4. 全量回归：`verify` 八项、幂等（连续跑两次）、回滚可用。
 
 ## 版本与发布
 

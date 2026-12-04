@@ -1,6 +1,6 @@
 # 兼容性说明
 
-> 最后更新：2026-12 · 适用于 deepseek-thinking v1.0.6
+> 最后更新：2026-12 · 适用于 deepseek-thinking v1.0.7
 
 这个项目能不能用，**不取决于模型叫什么名字，而取决于三件事同时成立**：
 
@@ -161,7 +161,7 @@ Codex 后端会把 `reasoning_text.*` 解析进 reasoning item 的 `content`，�
 否则只有 `summary`，或者两者都为空。这是为什么很多人"数据层确认有 reasoning item，
 但 content 是 null"。
 
-### 3.3 渲染层（七个补丁）
+### 3.3 渲染层（八个补丁）
 
 即使 reasoning item 存在，前端还有几道关：
 
@@ -174,9 +174,11 @@ Codex 后端会把 `reasoning_text.*` 解析进 reasoning item 的 `content`，�
 | `reasoning-content` | reasoning 活动项组装 | 用 `content` 代替 `summary` 作为正文，直连即可显示 |
 | `reasoning-persist` | 思考块组件 + 活动组 | 每段思考常驻展开：不再把正文压成一行标题，活动组默认不自动折叠 |
 | `reasoning-persist-v2` | role 判定 + 活动组 + 流式渲染 | 回合结束后 reasoning 仍归为 `keep`；忽略历史 turn 的默认折叠；流式阶段直接用原始 `content` |
+| `reasoning-header-toggle` | 思考块 header | 完成态保留可点击的 Thought 标题头，默认展开、点击可折叠 |
 
-前两个是"看得舒服"，中间三个是"看得见"，最后两个 `reasoning-persist` / `reasoning-persist-v2` 是"留得住"——
-前者保证单段展开，后者保证多段与回合结束后都不消失。缺了 `reasoning-standalone`，独立渲染器
+前两个是"看得舒服"，中间三个是"看得见"，最后三个 `reasoning-persist` / `reasoning-persist-v2` /
+`reasoning-header-toggle` 是"留得住"——分别保证单段展开、多段与回合结束后不消失、
+以及完成态仍有可点击的折叠菜单。缺了 `reasoning-standalone`，独立渲染器
 根本收不到数据；缺了 `reasoning-content`，只有发 summary 的上游能显示，
 只发 reasoning_text 的上游仍需 `bridge/`。
 
@@ -221,7 +223,7 @@ curl -N https://your-gateway/v1/responses \
 bash ~/.codex/local-marketplace/plugins/deepseek-thinking/skills/deepseek-thinking/scripts/verify.sh
 ```
 
-七项全 OK，再新开一轮对话看效果。
+八项全 OK，再新开一轮对话看效果。
 
 ### 第 4 步：看会话存档
 

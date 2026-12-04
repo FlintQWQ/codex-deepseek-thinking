@@ -1,2 +1,2 @@
-a4c26433b97b2a90ac75e1f2457df55279f1ca78d87bb25e3db5f87f41bfde5c  deepseek-thinking-1.0.6.tar.gz
-b715703275d471306ab936cd8b445ef3eb0194dba2a981b20e827281c317392c  deepseek-thinking-1.0.6.zip
+13e8f73ec8c25b5582428722393c7a51df882881a263e467b4ab532e28ee759d  deepseek-thinking-1.0.7.tar.gz
+90da8ef76e29d0e1db91e1a47f69975d70ed6d84af29c20eccf2e6337e7d4fb2  deepseek-thinking-1.0.7.zip

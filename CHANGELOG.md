@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.7
+
+- 新增第八个补丁 `reasoning-header-toggle`：恢复完成态的 Thought 标题头与折叠菜单
+  - `P` 恢复 `!S&&!!T`，完成态 header 挂 `externalDisclosure`，可点击
+  - `F` 改为 `S?!!1:_`：流式恒展开，完成态跟随用户 toggle
+  - `d` 恢复无条件 `_U`，完成态能拿到标题，header 才会渲染
+  - 默认仍然展开，点一下收起、再点展开
+- 前七项改为逐项幂等：支持从 v1.0.5 / v1.0.6 状态直接升级
+- `verify` 增加 `reasoning-header-toggle` 检查项
+
+
 ## v1.0.6
 
 - 新增第七个补丁 `reasoning-persist-v2`

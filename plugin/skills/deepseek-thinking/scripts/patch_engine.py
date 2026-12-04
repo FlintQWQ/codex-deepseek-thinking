@@ -116,18 +116,29 @@ STAND_NEW = (b'case"user-input-response":case"user-message":case"browser-card":'
 # 全部等长替换, 使用注释补齐长度, 不改变 asar 偏移。
 PERSIST_EDITS = [
     (b'isCollapsed:!i&&(s??!l)', b'isCollapsed:!i&&(s??!1)'),
-    (b'P=!S&&!!T', b'P=!1&&!!T'),
     (b'L=S?D:T', b'L=D/**/'),
-    (b'F=S?!!D&&(null==M||"resumed"===M):_',
-     b'F=!!1/*!persist-expanded*/' + b' ' * 9),
     (b'(!(s=(l=j.content.trimStart()).match(/^\\*\\*([^\\n]*?)\\*\\*/))'
      b'?l.startsWith("**")?"":l:l.slice(s[0].length)).trimStart()',
      b'j.content.trimStart()/*!persist-raw*/' + b' ' * 80),
-    (b'd=S&&D!==j.content.trimStart()?(0,nb._U)(j.content):null',
-     b'd=S?(0,nb._U)(j.content):null' + b' ' * 27),
 ]
 PERSIST_MARK = b'/*!persist-expanded*/'
 PERSIST_RAW_MARK = b'/*!persist-raw*/'
+
+# 第八项 (v1.0.7): 恢复完成态的 Thought 标题头与折叠菜单.
+#  - P 恢复 !S&&!!T: 完成态给 header 挂 externalDisclosure, 可点击展开/折叠
+#  - F 改为 S?!!1:_: 流式恒展开, 完成态跟随用户 toggle (_ 初始 true)
+#  - d 恢复无条件 _U: 让 header 在完成态拿到标题, O=true 才会渲染
+HEADER_P_V106 = b'P=!1&&!!T'
+HEADER_P_NEW = b'P=!S&&!!T'
+HEADER_F_v106 = b'F=!!1/*!persist-expanded*/' + b' ' * 9
+HEADER_F_RAW = b'F=S?!!D&&(null==M||"resumed"===M):_'
+HEADER_F_NEW = b'F=S?!!1:_/*!persist-expanded*/' + b' ' * 5
+HEADER_D_v106 = b'd=S?(0,nb._U)(j.content):null' + b' ' * 27
+HEADER_D_RAW = b'd=S&&D!==j.content.trimStart()?(0,nb._U)(j.content):null'
+HEADER_D_NEW = b'd=(0,nb._U)(j.content)' + b' ' * 34
+for _pair in ((HEADER_F_RAW, HEADER_F_NEW), (HEADER_D_RAW, HEADER_D_NEW),
+              (HEADER_F_v106, HEADER_F_NEW), (HEADER_D_v106, HEADER_D_NEW)):
+    assert len(_pair[0]) == len(_pair[1]), (_pair[0], len(_pair[0]), len(_pair[1]))
 
 # 第七项 (v1.0.6): 解决 "第二段出现后前几段消失 / 回答完成后展开流消失".
 # a) k4 的 role 判定：reasoning 永远归为 keep，不再在回合结束后变成 work/fold，
@@ -258,18 +269,41 @@ def plan_standalone(data, table, data_off):
 
 
 def plan_persist(data, table, data_off):
-    if PERSIST_MARK in data and PERSIST_RAW_MARK in data:
-        return None, "already"
-    if len(data) and PERSIST_MARK in data:
-        raise Fail("persist 补丁只打了一部分, 请先 rollback")
     edits = []
     for old, new in PERSIST_EDITS:
+        if new in data:
+            continue
         n = data.count(old)
         if n != 1:
             raise Fail(f"persist 锚点 {old[:40]!r} 命中 {n} 处")
         if len(old) != len(new):
             raise Fail(f"persist 锚点长度不一致: {old[:30]!r}")
         edits.append((data.find(old), new))
+    if not edits:
+        return None, "already"
+    return edits, "ok"
+
+
+def plan_header(data, table, data_off):
+    if HEADER_F_NEW in data and HEADER_D_NEW in data and HEADER_P_NEW in data:
+        return None, "already"
+    edits = []
+    for olds, label in (((HEADER_F_v106, HEADER_F_RAW), "F"),
+                        ((HEADER_D_v106, HEADER_D_RAW), "D")):
+        for old in olds:
+            if old in data:
+                n = data.count(old)
+                if n != 1:
+                    raise Fail(f"header 补丁 {label} 锚点命中 {n} 处")
+                edits.append((data.find(old), HEADER_F_NEW if label == "F" else HEADER_D_NEW))
+                break
+        else:
+            raise Fail(f"header 补丁未找到 {label} 锚点 (v1.0.6 或原始形态)")
+    if HEADER_P_V106 in data:
+        n = data.count(HEADER_P_V106)
+        if n != 1:
+            raise Fail(f"header 补丁 P 锚点命中 {n} 处")
+        edits.append((data.find(HEADER_P_V106), HEADER_P_NEW))
     return edits, "ok"
 
 
@@ -316,14 +350,15 @@ def apply(args):
                      ("standalone", plan_standalone),
                      ("reasoning-content", plan_content),
                      ("persist", plan_persist),
-                     ("reasoning-persist-v2", plan_v106)):
+                     ("reasoning-persist-v2", plan_v106),
+                     ("reasoning-header-toggle", plan_header)):
         edits, status = fn(data, table, data_off)
         report[name] = status
         if edits:
             plans.extend(edits)
 
     if not plans:
-        print("[skip] 七项补丁均已存在, 无需改动")
+        print("[skip] 八项补丁均已存在, 无需改动")
         return 0
 
     # 等长 + 不重叠校验
@@ -360,6 +395,9 @@ def apply(args):
           and ROLE_KEEP_NEW in chk
           and COLLAPSE_NEW in chk
           and RAW_STREAM_NEW in chk
+          and HEADER_F_NEW in chk
+          and HEADER_D_NEW in chk
+          and HEADER_P_NEW in chk
           and b'expanded:"none"' in chk)
     if not ok:
         shutil.copy2(bak, asar)
@@ -394,7 +432,7 @@ def apply(args):
 
     print("[result]")
     for k, v in report.items():
-        print(f"  {k:<20} {v}")
+        print(f"  {k:<26} {v}")
     print("[ok] 补丁已写入。请完全退出 Codex 再打开。")
     return 0
 
@@ -419,6 +457,8 @@ def verify(args):
          PERSIST_MARK in data and PERSIST_RAW_MARK in data)
     mark("reasoning-persist-v2",
          ROLE_KEEP_NEW in data and COLLAPSE_NEW in data and RAW_STREAM_NEW in data)
+    mark("reasoning-header-toggle",
+         HEADER_F_NEW in data and HEADER_D_NEW in data and HEADER_P_NEW in data)
 
     try:
         state = json.load(open(STATE_FILE, encoding="utf-8"))
